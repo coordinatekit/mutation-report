@@ -1,0 +1,27 @@
+- name: "area: build"
+  color: c5def5
+  description: CI, dependencies, cross-cutting foundations
+
+- name: epic
+  color: 9b7fd4
+  description: Tracks a body of work spanning multiple issues
+
+- name: good first issue
+  color: d4c5f9
+  description: Approachable for a first-time contributor
+
+- name: help wanted
+  color: c2e0c6
+  description: Maintainer would welcome outside help
+
+- name: needs-info
+  color: fef2c0
+  description: Blocked on more information from the reporter
+
+- name: question
+  color: d876e3
+  description: Further information is requested
+
+- name: wontfix
+  color: ffffff
+  description: This will not be worked on

@@ -1,0 +1,14 @@
+/*
+.*
+*.md
+!/AGENTS.md
+!/CLAUDE.md
+!/CONTRIBUTING.md
+!/CHANGELOG.md
+!/LICENSE.txt
+!/README.md
+!/.gitattributes
+!/.github
+!/.github/**/*.md
+!/.gitignore
+!/.pre-commit-config.yaml
