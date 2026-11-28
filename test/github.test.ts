@@ -125,6 +125,15 @@ describe("commentClient", () => {
     assert.deepEqual(api.queries[0].variables, { ...PR, after: null });
   });
 
+  it("returns the login of the authenticated viewer", async () => {
+    const api = new FakeApi({ viewer: { login: "octocat" } });
+
+    const login = await commentClient(api, PR).viewer();
+
+    assert.equal(login, "octocat");
+    assert.equal(api.queries[0].query, "query { viewer { login } }");
+  });
+
   it("creates a comment on the pull request", async () => {
     const api = new FakeApi();
 
