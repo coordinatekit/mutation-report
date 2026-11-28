@@ -65,11 +65,13 @@ export function tally(module: string, mutations: Mutation[]): FileCounts[] {
   const files = new Map<string, FileCounts>();
   for (const mutation of mutations) {
     // Foo$Inner keeps its package, since the nested class name has no dot.
-    const packageName = mutation.mutatedClass.slice(
-      0,
-      mutation.mutatedClass.lastIndexOf("."),
-    );
-    const path = `${module}/src/main/java/${packageName.replaceAll(".", "/")}/${mutation.sourceFile}`;
+    const lastDot = mutation.mutatedClass.lastIndexOf(".");
+    // A class in the default package has no dot, and its file sits directly in the source root.
+    const directory =
+      lastDot === -1
+        ? ""
+        : `${mutation.mutatedClass.slice(0, lastDot).replaceAll(".", "/")}/`;
+    const path = `${module}/src/main/java/${directory}${mutation.sourceFile}`;
     const counts = files.get(path) ?? {
       path,
       killed: 0,

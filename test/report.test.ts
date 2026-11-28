@@ -72,6 +72,11 @@ function row(lines: string[], name: string): string {
   return found;
 }
 
+/** What `pattern` captures from each line that matches it, which by default is each file row's class name. */
+function rowOrder(lines: string[], pattern = /^\| \[(\w+)\.java\]/): string[] {
+  return lines.flatMap((line) => line.match(pattern)?.[1] ?? []);
+}
+
 describe("parse", () => {
   it("reads a report with one mutant", () => {
     const mutations = parse(reportXml(mutationXml("SURVIVED", false)));
@@ -153,6 +158,18 @@ describe("tally", () => {
     assert.equal(files.length, 1);
     assert.equal(files[0].path, "app/src/main/java/org/example/Banner.java");
     assert.equal(files[0].killed, 3);
+  });
+
+  it("puts a default package class's file directly in the source root", () => {
+    const files = tally("app", [
+      mutation("Foo", "Foo.java"),
+      mutation("Foo$Bar", "Foo.java"),
+    ]);
+
+    assert.deepEqual(
+      files.map((counts) => counts.path),
+      ["app/src/main/java/Foo.java"],
+    );
   });
 
   it("keeps same-named files in different packages apart", () => {
@@ -297,10 +314,7 @@ describe("render", () => {
       file("Alpha.java", 8, 2),
     );
 
-    assert.deepEqual(
-      lines.flatMap((line) => line.match(/^\| \[(\w+)\.java\]/)?.[1] ?? []),
-      ["High", "Alpha", "Beta", "Low"],
-    );
+    assert.deepEqual(rowOrder(lines), ["High", "Alpha", "Beta", "Low"]);
   });
 
   it("puts files with no covered mutants last, by name", () => {
@@ -310,10 +324,7 @@ describe("render", () => {
       file("NoneA.java", 0, 0, 1),
     );
 
-    assert.deepEqual(
-      lines.flatMap((line) => line.match(/^\| \[(\w+)\.java\]/)?.[1] ?? []),
-      ["Zero", "NoneA", "NoneB"],
-    );
+    assert.deepEqual(rowOrder(lines), ["Zero", "NoneA", "NoneB"]);
   });
 
   it("orders same-named files by their full path", () => {
@@ -324,9 +335,9 @@ describe("render", () => {
       { path: "app/src/main/java/org/alpha/Foo.java", ...counts },
     );
 
-    assert.deepEqual(
-      lines.flatMap((line) => line.match(/org\/(\w+)\/Foo\.java\)/)?.[1] ?? []),
-      ["alpha", "zeta"],
-    );
+    assert.deepEqual(rowOrder(lines, /org\/(\w+)\/Foo\.java\)/), [
+      "alpha",
+      "zeta",
+    ]);
   });
 });
