@@ -38,6 +38,16 @@ function reportXml(...mutations: string[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<mutations partial="true">\n${mutations.join("\n")}\n</mutations>\n`;
 }
 
+const PATH = "app/build/reports/pitest/mutations.xml";
+
+/** A report with one complete mutant, with `search` in it replaced. */
+function alteredXml(search: string | RegExp, replacement: string): string {
+  const complete = mutationXml("KILLED", true);
+  const altered = complete.replace(search, replacement);
+  assert.notEqual(altered, complete);
+  return reportXml(altered);
+}
+
 function mutation(mutatedClass: string, sourceFile: string): Mutation {
   return { mutatedClass, sourceFile, status: "KILLED", detected: true };
 }
@@ -79,7 +89,7 @@ function rowOrder(lines: string[], pattern = /^\| \[(\w+)\.java\]/): string[] {
 
 describe("parse", () => {
   it("reads a report with one mutant", () => {
-    const mutations = parse(reportXml(mutationXml("SURVIVED", false)));
+    const mutations = parse(reportXml(mutationXml("SURVIVED", false)), PATH);
 
     assert.deepEqual(mutations, [
       {
@@ -92,8 +102,8 @@ describe("parse", () => {
   });
 
   it("reads no mutants from an empty report", () => {
-    assert.deepEqual(parse(reportXml()), []);
-    assert.deepEqual(parse('<mutations partial="true"/>'), []);
+    assert.deepEqual(parse(reportXml(), PATH), []);
+    assert.deepEqual(parse('<mutations partial="true"/>', PATH), []);
   });
 
   for (const [description, xml] of [
@@ -109,9 +119,92 @@ describe("parse", () => {
     ["not XML", "oops"],
   ]) {
     it(`throws on a report that is ${description}`, () => {
-      assert.throws(() => parse(xml));
+      assert.throws(
+        () => parse(xml, PATH),
+        (error: Error) => {
+          assert.ok(error.cause instanceof Error);
+          assert.equal(error.message, `${PATH}: ${error.cause.message}`);
+          return true;
+        },
+      );
     });
   }
+
+  for (const [description, xml, root] of [
+    [
+      "a foreign root with children",
+      "<testsuite><testcase/></testsuite>",
+      "testsuite",
+    ],
+    ["a self-closed foreign root", "<testsuite/>", "testsuite"],
+    [
+      "a foreign root after an XML declaration",
+      '<?xml version="1.0"?>\n<testsuite/>',
+      "testsuite",
+    ],
+    [
+      "a namespaced root",
+      '<ns:mutations xmlns:ns="urn:example"/>',
+      "ns:mutations",
+    ],
+  ]) {
+    it(`throws on ${description}`, () => {
+      assert.throws(() => parse(xml, PATH), {
+        message: `${PATH}: Not a PITest report: the root element is <${root}>, not <mutations>.`,
+      });
+    });
+  }
+
+  for (const [description, xml] of [
+    ["another top-level element", "<mutations/><testsuite/>"],
+    ["a second <mutations>", "<mutations/><mutations/>"],
+  ]) {
+    it(`throws on ${description}`, () => {
+      assert.throws(() => parse(xml, PATH), {
+        message: `${PATH}: Not a PITest report: <mutations> must be the only top-level element.`,
+      });
+    });
+  }
+
+  for (const [description, search, replacement, field] of [
+    [
+      "no mutatedClass",
+      /<mutatedClass>.*<\/mutatedClass>/,
+      "",
+      "<mutatedClass>",
+    ],
+    ["no sourceFile", /<sourceFile>.*<\/sourceFile>/, "", "<sourceFile>"],
+    ["no status", "status='KILLED'", "", "status attribute"],
+    ["no detected", "detected='true'", "", "detected attribute"],
+    ["a whitespace-only sourceFile", "Banner.java", "  ", "<sourceFile>"],
+    ["an empty status", "status='KILLED'", "status=''", "status attribute"],
+    [
+      "a repeated sourceFile",
+      "<sourceFile>",
+      "<sourceFile>Other.java</sourceFile><sourceFile>",
+      "<sourceFile>",
+    ],
+    [
+      "a mutatedClass with a child element",
+      "org.example.Banner",
+      "<name>org.example.Banner</name>",
+      "<mutatedClass>",
+    ],
+  ] as const) {
+    it(`throws on a mutant with ${description}`, () => {
+      assert.throws(() => parse(alteredXml(search, replacement), PATH), {
+        message: `${PATH}: Mutation 1 has no ${field}.`,
+      });
+    });
+  }
+
+  it("numbers a bad mutant by its position, counted from 1", () => {
+    const xml = reportXml(mutationXml("KILLED", true), "<mutation/>");
+
+    assert.throws(() => parse(xml, PATH), {
+      message: `${PATH}: Mutation 2 has no <mutatedClass>.`,
+    });
+  });
 });
 
 describe("tally", () => {
@@ -126,7 +219,10 @@ describe("tally", () => {
 
     const [counts] = tally(
       "app",
-      parse(reportXml(...statuses.map((status) => mutationXml(status, true)))),
+      parse(
+        reportXml(...statuses.map((status) => mutationXml(status, true))),
+        PATH,
+      ),
     );
 
     assert.equal(counts.killed, statuses.length);
@@ -141,7 +237,7 @@ describe("tally", () => {
       mutationXml("SURVIVED", false),
     );
 
-    const [counts] = tally("app", parse(xml));
+    const [counts] = tally("app", parse(xml, PATH));
 
     assert.equal(counts.killed, 0);
     assert.equal(counts.survived, 1);

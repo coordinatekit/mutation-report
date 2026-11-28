@@ -40,15 +40,23 @@ describe("readReports", () => {
     await writeFile(join(directory, "mutations.xml"), xml);
   }
 
-  it("reads each report with its module, in path order", async () => {
+  it("reads each report with its module and path, in path order", async () => {
     await writeReport("cli-brand", "<second/>");
     await writeReport("architecture", "<first/>");
 
     const reports = await readReports(PATTERN, root);
 
     assert.deepEqual(reports, [
-      { module: "architecture", xml: "<first/>" },
-      { module: "cli-brand", xml: "<second/>" },
+      {
+        module: "architecture",
+        path: join("architecture", "build/reports/pitest/mutations.xml"),
+        xml: "<first/>",
+      },
+      {
+        module: "cli-brand",
+        path: join("cli-brand", "build/reports/pitest/mutations.xml"),
+        xml: "<second/>",
+      },
     ]);
   });
 

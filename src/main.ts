@@ -35,7 +35,7 @@ async function run(): Promise<void> {
     process.env.GITHUB_WORKSPACE ?? process.cwd(),
   );
   const files = reports.flatMap((report) =>
-    tally(report.module, parse(report.xml)),
+    tally(report.module, parse(report.xml, report.path)),
   );
   const { repositoryUrl, sha } = linkTarget(
     context.serverUrl,

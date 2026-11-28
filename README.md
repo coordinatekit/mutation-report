@@ -26,7 +26,7 @@ Run the step only after PITest succeeds. Do not add `if: always()`. A failed PIT
 | `header`       | `pitest`                               | Names the comment. Two uses on one pull request need different headers to keep separate comments. |
 | `github-token` | `${{ github.token }}`                  | Token that posts the comment. It needs `pull-requests: write`.                                    |
 
-A report's module is the first segment of its path, so modules have to sit directly under the workspace. Source files are linked under `<module>/src/main/java`. A report with malformed XML fails the step.
+A report's module is the first segment of its path, so modules have to sit directly under the workspace. Source files are linked under `<module>/src/main/java`. Every file the glob matches has to be a PITest report. The step fails, naming the file, if one has malformed XML, does not have `<mutations>` as its only top-level element, or has a mutant with a missing or empty `mutatedClass`, `sourceFile`, `status`, or `detected`.
 
 ## The comment
 

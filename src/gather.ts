@@ -16,9 +16,13 @@
 import { glob, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-/** A report's text and the module that wrote it. */
+/**
+ * A report's text, the module that wrote it, and its path as matched, which is relative to the root for a relative
+ * pattern and uses the platform's separators.
+ */
 export interface Report {
   module: string;
+  path: string;
   xml: string;
 }
 
@@ -34,6 +38,7 @@ export async function readReports(
   return Promise.all(
     paths.sort().map(async (path) => ({
       module: path.split(/[\\/]/)[0],
+      path,
       xml: await readFile(join(root, path), "utf8"),
     })),
   );

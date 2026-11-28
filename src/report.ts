@@ -44,20 +44,63 @@ const parser = new XMLParser({
   parseTagValue: false,
 });
 
-/** Reads the mutants out of a report, throwing if the XML is malformed. */
-export function parse(xml: string): Mutation[] {
+/**
+ * Reads the mutants out of a report.
+ *
+ * @throws Error if the XML is malformed, {@code <mutations>} is not the only top-level element, or a mutant has a
+ * missing or empty {@code mutatedClass}, {@code sourceFile}, {@code status}, or {@code detected}. The message starts
+ * with {@code path}.
+ */
+export function parse(xml: string, path: string): Mutation[] {
+  try {
+    return readMutations(xml);
+  } catch (error) {
+    const { message } = error as Error;
+    throw new Error(`${path}: ${message}`, { cause: error });
+  }
+}
+
+function readMutations(xml: string): Mutation[] {
   // Without validation the parser accepts a truncated report and returns part of it. The overload
   // is deprecated in favor of the fast-xml-validator package.
   const document = parser.parse(xml, true);
-  // A report with no mutants has an empty root element, which has no `mutation` property.
-  const mutations: Record<string, string>[] =
-    document.mutations?.mutation ?? [];
-  return mutations.map((mutation) => ({
-    mutatedClass: mutation.mutatedClass,
-    sourceFile: mutation.sourceFile,
-    status: mutation["@_status"],
-    detected: mutation["@_detected"] === "true",
-  }));
+  checkRoot(document);
+  // An empty root element parses to an empty string, which has no `mutation` property.
+  const mutations: Record<string, unknown>[] =
+    document.mutations.mutation ?? [];
+  return mutations.map((mutation, index) => {
+    const read = (key: string, field: string) =>
+      requireText(mutation[key], index + 1, field);
+    return {
+      mutatedClass: read("mutatedClass", "<mutatedClass>"),
+      sourceFile: read("sourceFile", "<sourceFile>"),
+      status: read("@_status", "status attribute"),
+      detected: read("@_detected", "detected attribute") === "true",
+    };
+  });
+}
+
+function checkRoot(document: Record<string, unknown>): void {
+  // The XML declaration and processing instructions have keys that start with `?`.
+  const roots = Object.keys(document).filter((key) => !key.startsWith("?"));
+  if (!Object.hasOwn(document, "mutations")) {
+    throw new Error(
+      `Not a PITest report: the root element is <${roots[0]}>, not <mutations>.`,
+    );
+  }
+  // A repeated top-level element parses to an array under one key.
+  if (roots.length > 1 || Array.isArray(document.mutations)) {
+    throw new Error(
+      "Not a PITest report: <mutations> must be the only top-level element.",
+    );
+  }
+}
+
+function requireText(value: unknown, number: number, field: string): string {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`Mutation ${number} has no ${field}.`);
+  }
+  return value;
 }
 
 /** Counts a module's mutants per source file, in the order the files first appear. */
