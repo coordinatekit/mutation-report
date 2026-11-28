@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   build:
@@ -39,7 +40,23 @@ jobs:
         run: npm run typecheck
 
       - name: Run tests
-        run: npm test
+        run: npm run test:coverage
+
+      # A fork's token cannot comment, so coverage is reported only on same-repo pull requests.
+      - name: Install lcov
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lcov
+          lcov --version
+
+      - name: Comment coverage
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: zgosalvez/github-actions-report-lcov@7e6043a0e3ae37bc6e45291401ddea852fc750e5 # v7.2.3
+        with:
+          coverage-files: coverage/lcov.info
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          update-comment: true
 
       - name: Build
         run: npm run build
