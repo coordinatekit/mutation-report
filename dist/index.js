@@ -28916,14 +28916,19 @@ function strength(counts) {
   return covered === 0 ? null : counts.killed / covered;
 }
 function cells(counts) {
+  const covered = counts.killed + counts.survived;
+  const coverage = fraction(counts.killed, covered + counts.noCoverage);
   const ratio = strength(counts);
-  const shown = ratio === null ? "n/a" : `${(ratio * 100).toFixed(1)}%`;
   const mark = ratio !== null && ratio >= THRESHOLD ? "\u{1F34F}" : "\u{1F34E}";
-  return `${counts.killed} | ${counts.survived} | ${counts.noCoverage} | ${shown} | ${mark}`;
+  return `${coverage} | ${fraction(counts.killed, covered)} | ${mark}`;
+}
+function fraction(numerator, denominator) {
+  const shown = denominator === 0 ? "n/a" : `${(numerator / denominator * 100).toFixed(1)}%`;
+  return `${shown} (${numerator}/${denominator})`;
 }
 function header(first) {
-  return `| ${first} | Killed | Survived | No coverage | Test strength | |
-|---|---|---|---|---|---|`;
+  return `| ${first} | Mutation coverage | Test strength | |
+|---|---|---|---|`;
 }
 
 // src/main.ts

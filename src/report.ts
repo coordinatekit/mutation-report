@@ -163,12 +163,22 @@ function strength(counts: Counts): number | null {
 }
 
 function cells(counts: Counts): string {
+  const covered = counts.killed + counts.survived;
+  const coverage = fraction(counts.killed, covered + counts.noCoverage);
   const ratio = strength(counts);
-  const shown = ratio === null ? "n/a" : `${(ratio * 100).toFixed(1)}%`;
   const mark = ratio !== null && ratio >= THRESHOLD ? "🍏" : "🍎";
-  return `${counts.killed} | ${counts.survived} | ${counts.noCoverage} | ${shown} | ${mark}`;
+  return `${coverage} | ${fraction(counts.killed, covered)} | ${mark}`;
+}
+
+/** A percentage followed by its fraction, such as `83.3% (5/6)`, or `n/a (0/0)` when the denominator is zero. */
+function fraction(numerator: number, denominator: number): string {
+  const shown =
+    denominator === 0
+      ? "n/a"
+      : `${((numerator / denominator) * 100).toFixed(1)}%`;
+  return `${shown} (${numerator}/${denominator})`;
 }
 
 function header(first: string): string {
-  return `| ${first} | Killed | Survived | No coverage | Test strength | |\n|---|---|---|---|---|---|`;
+  return `| ${first} | Mutation coverage | Test strength | |\n|---|---|---|---|`;
 }

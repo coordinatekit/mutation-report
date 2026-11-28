@@ -219,7 +219,7 @@ describe("render", () => {
 
     assert.match(
       row(lines, "All changed classes"),
-      /\| 8 \| 2 \| 3 \| 80\.0% \| 🍏 \|$/,
+      /\| 61\.5% \(8\/13\) \| 80\.0% \(8\/10\) \| 🍏 \|$/,
     );
   });
 
@@ -239,20 +239,29 @@ describe("render", () => {
       file("Below.java", 799, 201),
     );
 
-    assert.match(row(lines, "[At.java]"), /\| 80\.0% \| 🍏 \|$/);
-    assert.match(row(lines, "[Below.java]"), /\| 79\.9% \| 🍎 \|$/);
+    assert.match(row(lines, "[At.java]"), /\| 80\.0% \(4\/5\) \| 🍏 \|$/);
+    assert.match(
+      row(lines, "[Below.java]"),
+      /\| 79\.9% \(799\/1000\) \| 🍎 \|$/,
+    );
   });
 
   it("leaves mutants without coverage out of test strength", () => {
     const lines = renderLines(file("A.java", 1, 0, 9));
 
-    assert.match(row(lines, "[A.java]"), /\| 100\.0% \| 🍏 \|$/);
+    assert.match(
+      row(lines, "[A.java]"),
+      /\| 10\.0% \(1\/10\) \| 100\.0% \(1\/1\) \| 🍏 \|$/,
+    );
   });
 
   it("shows n/a and fails a file with no covered mutants", () => {
     const lines = renderLines(file("A.java", 0, 0, 3));
 
-    assert.match(row(lines, "[A.java]"), /\| 0 \| 0 \| 3 \| n\/a \| 🍎 \|$/);
+    assert.match(
+      row(lines, "[A.java]"),
+      /\| 0\.0% \(0\/3\) \| n\/a \(0\/0\) \| 🍎 \|$/,
+    );
   });
 
   it("sorts files by test strength, highest first, then by name", () => {

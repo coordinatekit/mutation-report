@@ -41,13 +41,13 @@ The action finds its comment by a hidden `<!-- mutation-report {header} -->` mar
 
 The comment has an overall table and a table with one row per source file, which links to the file at the pull request's head commit. Files with the highest test strength come first, and files with the same strength sort by name. Files whose strength is `n/a` come last. Nested classes count toward their outer class's file.
 
-| Column        | Meaning                                                                                                              |
-| ------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Killed        | Mutants PITest marks as detected, which includes timeouts, memory errors, run errors, and non-viable mutants.        |
-| Survived      | Mutants that a test ran but did not detect, along with any other undetected status except `NO_COVERAGE`.             |
-| No coverage   | Mutants on lines that no test ran.                                                                                   |
-| Test strength | Killed divided by killed plus survived, so mutants without coverage do not count. It shows `n/a` when both are zero. |
-| (unnamed)     | 🍏 for a test strength of 80% or more, and 🍎 below that or for `n/a`.                                               |
+Each mutant is killed, survived, or without coverage. A killed mutant is one PITest marks as detected, which includes timeouts, memory errors, run errors, and non-viable mutants. A mutant without coverage has status `NO_COVERAGE`, meaning no test ran its line. Every other undetected mutant survived. Both ratio columns show a percentage and the counts behind it, as in `83.3% (5/6)`.
+
+| Column            | Meaning                                                                                                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Mutation coverage | Killed mutants out of all mutants.                                                                                            |
+| Test strength     | Killed mutants out of killed and survived, so mutants without coverage do not count. It shows `n/a (0/0)` when both are zero. |
+| (unnamed)         | 🍏 for a test strength of 80% or more, and 🍎 below that or for `n/a`.                                                        |
 
 ## Development
 
