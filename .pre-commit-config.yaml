@@ -44,3 +44,10 @@ repos:
         language: node
         additional_dependencies: ["prettier@3.7.4"]
         stages: [pre-commit]
+      - id: build-dist
+        name: build-dist
+        entry: npm run build
+        language: system
+        files: ^(src/|dist/|(package|package-lock|tsconfig)\.json$)
+        pass_filenames: false
+        stages: [pre-commit]

@@ -2160,9 +2160,9 @@ var require_dispatcher_base = __commonJS({
       }
       close(callback) {
         if (callback === void 0) {
-          return new Promise((resolve, reject) => {
+          return new Promise((resolve3, reject) => {
             this.close((err, data) => {
-              return err ? reject(err) : resolve(data);
+              return err ? reject(err) : resolve3(data);
             });
           });
         }
@@ -2200,12 +2200,12 @@ var require_dispatcher_base = __commonJS({
           err = null;
         }
         if (callback === void 0) {
-          return new Promise((resolve, reject) => {
+          return new Promise((resolve3, reject) => {
             this.destroy(err, (err2, data) => {
               return err2 ? (
                 /* istanbul ignore next: should never error */
                 reject(err2)
-              ) : resolve(data);
+              ) : resolve3(data);
             });
           });
         }
@@ -4472,8 +4472,8 @@ var require_util2 = __commonJS({
     function createDeferredPromise() {
       let res;
       let rej;
-      const promise = new Promise((resolve, reject) => {
-        res = resolve;
+      const promise = new Promise((resolve3, reject) => {
+        res = resolve3;
         rej = reject;
       });
       return { promise, resolve: res, reject: rej };
@@ -6724,12 +6724,12 @@ upgrade: ${upgrade}\r
           cb();
         }
       }
-      const waitForDrain = () => new Promise((resolve, reject) => {
+      const waitForDrain = () => new Promise((resolve3, reject) => {
         assert(callback === null);
         if (socket[kError]) {
           reject(socket[kError]);
         } else {
-          callback = resolve;
+          callback = resolve3;
         }
       });
       socket.on("close", onDrain).on("drain", onDrain);
@@ -7399,12 +7399,12 @@ var require_client_h2 = __commonJS({
           cb();
         }
       }
-      const waitForDrain = () => new Promise((resolve, reject) => {
+      const waitForDrain = () => new Promise((resolve3, reject) => {
         assert(callback === null);
         if (socket[kError]) {
           reject(socket[kError]);
         } else {
-          callback = resolve;
+          callback = resolve3;
         }
       });
       h2stream.on("close", onDrain).on("drain", onDrain);
@@ -7883,16 +7883,16 @@ var require_client = __commonJS({
         return this[kNeedDrain] < 2;
       }
       async [kClose]() {
-        return new Promise((resolve) => {
+        return new Promise((resolve3) => {
           if (this[kSize]) {
-            this[kClosedResolve] = resolve;
+            this[kClosedResolve] = resolve3;
           } else {
-            resolve(null);
+            resolve3(null);
           }
         });
       }
       async [kDestroy](err) {
-        return new Promise((resolve) => {
+        return new Promise((resolve3) => {
           const requests = this[kQueue].splice(this[kPendingIdx]);
           for (let i = 0; i < requests.length; i++) {
             const request2 = requests[i];
@@ -7903,7 +7903,7 @@ var require_client = __commonJS({
               this[kClosedResolve]();
               this[kClosedResolve] = null;
             }
-            resolve(null);
+            resolve3(null);
           };
           if (this[kHTTPContext]) {
             this[kHTTPContext].destroy(err, callback);
@@ -7954,7 +7954,7 @@ var require_client = __commonJS({
         });
       }
       try {
-        const socket = await new Promise((resolve, reject) => {
+        const socket = await new Promise((resolve3, reject) => {
           client[kConnector]({
             host,
             hostname,
@@ -7966,7 +7966,7 @@ var require_client = __commonJS({
             if (err) {
               reject(err);
             } else {
-              resolve(socket2);
+              resolve3(socket2);
             }
           });
         });
@@ -8302,8 +8302,8 @@ var require_pool_base = __commonJS({
         if (this[kQueue].isEmpty()) {
           await Promise.all(this[kClients].map((c) => c.close()));
         } else {
-          await new Promise((resolve) => {
-            this[kClosedResolve] = resolve;
+          await new Promise((resolve3) => {
+            this[kClosedResolve] = resolve3;
           });
         }
       }
@@ -9572,7 +9572,7 @@ var require_readable = __commonJS({
         if (this._readableState.closeEmitted) {
           return null;
         }
-        return await new Promise((resolve, reject) => {
+        return await new Promise((resolve3, reject) => {
           if (this[kContentLength] > limit) {
             this.destroy(new AbortError());
           }
@@ -9585,7 +9585,7 @@ var require_readable = __commonJS({
             if (signal?.aborted) {
               reject(signal.reason ?? new AbortError());
             } else {
-              resolve(null);
+              resolve3(null);
             }
           }).on("error", noop3).on("data", function(chunk) {
             limit -= chunk.length;
@@ -9604,7 +9604,7 @@ var require_readable = __commonJS({
     }
     async function consume(stream, type) {
       assert(!stream[kConsume]);
-      return new Promise((resolve, reject) => {
+      return new Promise((resolve3, reject) => {
         if (isUnusable(stream)) {
           const rState = stream._readableState;
           if (rState.destroyed && rState.closeEmitted === false) {
@@ -9621,7 +9621,7 @@ var require_readable = __commonJS({
             stream[kConsume] = {
               type,
               stream,
-              resolve,
+              resolve: resolve3,
               reject,
               length: 0,
               body: []
@@ -9691,18 +9691,18 @@ var require_readable = __commonJS({
       return buffer;
     }
     function consumeEnd(consume2) {
-      const { type, body, resolve, stream, length } = consume2;
+      const { type, body, resolve: resolve3, stream, length } = consume2;
       try {
         if (type === "text") {
-          resolve(chunksDecode(body, length));
+          resolve3(chunksDecode(body, length));
         } else if (type === "json") {
-          resolve(JSON.parse(chunksDecode(body, length)));
+          resolve3(JSON.parse(chunksDecode(body, length)));
         } else if (type === "arrayBuffer") {
-          resolve(chunksConcat(body, length).buffer);
+          resolve3(chunksConcat(body, length).buffer);
         } else if (type === "blob") {
-          resolve(new Blob(body, { type: stream[kContentType] }));
+          resolve3(new Blob(body, { type: stream[kContentType] }));
         } else if (type === "bytes") {
-          resolve(chunksConcat(body, length));
+          resolve3(chunksConcat(body, length));
         }
         consumeFinish(consume2);
       } catch (err) {
@@ -9959,9 +9959,9 @@ var require_api_request = __commonJS({
     };
     function request2(opts, callback) {
       if (callback === void 0) {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve3, reject) => {
           request2.call(this, opts, (err, data) => {
-            return err ? reject(err) : resolve(data);
+            return err ? reject(err) : resolve3(data);
           });
         });
       }
@@ -10184,9 +10184,9 @@ var require_api_stream = __commonJS({
     };
     function stream(opts, factory, callback) {
       if (callback === void 0) {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve3, reject) => {
           stream.call(this, opts, factory, (err, data) => {
-            return err ? reject(err) : resolve(data);
+            return err ? reject(err) : resolve3(data);
           });
         });
       }
@@ -10471,9 +10471,9 @@ var require_api_upgrade = __commonJS({
     };
     function upgrade(opts, callback) {
       if (callback === void 0) {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve3, reject) => {
           upgrade.call(this, opts, (err, data) => {
-            return err ? reject(err) : resolve(data);
+            return err ? reject(err) : resolve3(data);
           });
         });
       }
@@ -10565,9 +10565,9 @@ var require_api_connect = __commonJS({
     };
     function connect(opts, callback) {
       if (callback === void 0) {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve3, reject) => {
           connect.call(this, opts, (err, data) => {
-            return err ? reject(err) : resolve(data);
+            return err ? reject(err) : resolve3(data);
           });
         });
       }
@@ -11113,7 +11113,7 @@ var require_mock_interceptor = __commonJS({
 var require_mock_client = __commonJS({
   "node_modules/undici/lib/mock/mock-client.js"(exports2, module) {
     "use strict";
-    var { promisify } = __require("node:util");
+    var { promisify: promisify2 } = __require("node:util");
     var Client = require_client();
     var { buildMockDispatch } = require_mock_utils();
     var {
@@ -11153,7 +11153,7 @@ var require_mock_client = __commonJS({
         return new MockInterceptor(opts, this[kDispatches]);
       }
       async [kClose]() {
-        await promisify(this[kOriginalClose])();
+        await promisify2(this[kOriginalClose])();
         this[kConnected] = 0;
         this[kMockAgent][Symbols.kClients].delete(this[kOrigin]);
       }
@@ -11166,7 +11166,7 @@ var require_mock_client = __commonJS({
 var require_mock_pool = __commonJS({
   "node_modules/undici/lib/mock/mock-pool.js"(exports2, module) {
     "use strict";
-    var { promisify } = __require("node:util");
+    var { promisify: promisify2 } = __require("node:util");
     var Pool = require_pool();
     var { buildMockDispatch } = require_mock_utils();
     var {
@@ -11206,7 +11206,7 @@ var require_mock_pool = __commonJS({
         return new MockInterceptor(opts, this[kDispatches]);
       }
       async [kClose]() {
-        await promisify(this[kOriginalClose])();
+        await promisify2(this[kOriginalClose])();
         this[kConnected] = 0;
         this[kMockAgent][Symbols.kClients].delete(this[kOrigin]);
       }
@@ -14430,7 +14430,7 @@ var require_fetch = __commonJS({
       function dispatch({ body }) {
         const url = requestCurrentURL(request2);
         const agent = fetchParams.controller.dispatcher;
-        return new Promise((resolve, reject) => agent.dispatch(
+        return new Promise((resolve3, reject) => agent.dispatch(
           {
             path: url.pathname + url.search,
             origin: url.origin,
@@ -14506,7 +14506,7 @@ var require_fetch = __commonJS({
               }
               this.body = new Readable({ read: resume });
               const onError = this.onError.bind(this);
-              resolve({
+              resolve3({
                 status,
                 statusText,
                 headersList,
@@ -14549,7 +14549,7 @@ var require_fetch = __commonJS({
               for (let i = 0; i < rawHeaders.length; i += 2) {
                 headersList.append(bufferToLowerCasedHeaderName(rawHeaders[i]), rawHeaders[i + 1].toString("latin1"), true);
               }
-              resolve({
+              resolve3({
                 status,
                 statusText: STATUS_CODES[status],
                 headersList,
@@ -18290,8 +18290,8 @@ var require_util8 = __commonJS({
       return true;
     }
     function delay(ms) {
-      return new Promise((resolve) => {
-        setTimeout(resolve, ms).unref();
+      return new Promise((resolve3) => {
+        setTimeout(resolve3, ms).unref();
       });
     }
     module.exports = {
@@ -19273,11 +19273,11 @@ var require_lib = __commonJS({
     })();
     var __awaiter3 = exports2 && exports2.__awaiter || function(thisArg, _arguments, P, generator) {
       function adopt(value) {
-        return value instanceof P ? value : new P(function(resolve) {
-          resolve(value);
+        return value instanceof P ? value : new P(function(resolve3) {
+          resolve3(value);
         });
       }
-      return new (P || (P = Promise))(function(resolve, reject) {
+      return new (P || (P = Promise))(function(resolve3, reject) {
         function fulfilled(value) {
           try {
             step(generator.next(value));
@@ -19293,7 +19293,7 @@ var require_lib = __commonJS({
           }
         }
         function step(result) {
-          result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected);
+          result.done ? resolve3(result.value) : adopt(result.value).then(fulfilled, rejected);
         }
         step((generator = generator.apply(thisArg, _arguments || [])).next());
       });
@@ -19380,26 +19380,26 @@ var require_lib = __commonJS({
       }
       readBody() {
         return __awaiter3(this, void 0, void 0, function* () {
-          return new Promise((resolve) => __awaiter3(this, void 0, void 0, function* () {
+          return new Promise((resolve3) => __awaiter3(this, void 0, void 0, function* () {
             let output = Buffer.alloc(0);
             this.message.on("data", (chunk) => {
               output = Buffer.concat([output, chunk]);
             });
             this.message.on("end", () => {
-              resolve(output.toString());
+              resolve3(output.toString());
             });
           }));
         });
       }
       readBodyBuffer() {
         return __awaiter3(this, void 0, void 0, function* () {
-          return new Promise((resolve) => __awaiter3(this, void 0, void 0, function* () {
+          return new Promise((resolve3) => __awaiter3(this, void 0, void 0, function* () {
             const chunks = [];
             this.message.on("data", (chunk) => {
               chunks.push(chunk);
             });
             this.message.on("end", () => {
-              resolve(Buffer.concat(chunks));
+              resolve3(Buffer.concat(chunks));
             });
           }));
         });
@@ -19607,14 +19607,14 @@ var require_lib = __commonJS({
        */
       requestRaw(info2, data) {
         return __awaiter3(this, void 0, void 0, function* () {
-          return new Promise((resolve, reject) => {
+          return new Promise((resolve3, reject) => {
             function callbackForResult(err, res) {
               if (err) {
                 reject(err);
               } else if (!res) {
                 reject(new Error("Unknown error"));
               } else {
-                resolve(res);
+                resolve3(res);
               }
             }
             this.requestRawWithCallback(info2, data, callbackForResult);
@@ -19858,12 +19858,12 @@ var require_lib = __commonJS({
         return __awaiter3(this, void 0, void 0, function* () {
           retryNumber = Math.min(ExponentialBackoffCeiling, retryNumber);
           const ms = ExponentialBackoffTimeSlice * Math.pow(2, retryNumber);
-          return new Promise((resolve) => setTimeout(() => resolve(), ms));
+          return new Promise((resolve3) => setTimeout(() => resolve3(), ms));
         });
       }
       _processResponse(res, options) {
         return __awaiter3(this, void 0, void 0, function* () {
-          return new Promise((resolve, reject) => __awaiter3(this, void 0, void 0, function* () {
+          return new Promise((resolve3, reject) => __awaiter3(this, void 0, void 0, function* () {
             const statusCode = res.message.statusCode || 0;
             const response = {
               statusCode,
@@ -19871,7 +19871,7 @@ var require_lib = __commonJS({
               headers: {}
             };
             if (statusCode === HttpCodes2.NotFound) {
-              resolve(response);
+              resolve3(response);
             }
             function dateTimeDeserializer(key, value) {
               if (typeof value === "string") {
@@ -19910,7 +19910,7 @@ var require_lib = __commonJS({
               err.result = response.result;
               reject(err);
             } else {
-              resolve(response);
+              resolve3(response);
             }
           }));
         });
@@ -20055,11 +20055,11 @@ import { EOL as EOL2 } from "os";
 import { constants, promises } from "fs";
 var __awaiter = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
-    return value instanceof P ? value : new P(function(resolve) {
-      resolve(value);
+    return value instanceof P ? value : new P(function(resolve3) {
+      resolve3(value);
     });
   }
-  return new (P || (P = Promise))(function(resolve, reject) {
+  return new (P || (P = Promise))(function(resolve3, reject) {
     function fulfilled(value) {
       try {
         step(generator.next(value));
@@ -20075,7 +20075,7 @@ var __awaiter = function(thisArg, _arguments, P, generator) {
       }
     }
     function step(result) {
-      result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected);
+      result.done ? resolve3(result.value) : adopt(result.value).then(fulfilled, rejected);
     }
     step((generator = generator.apply(thisArg, _arguments || [])).next());
   });
@@ -20373,6 +20373,9 @@ function setFailed(message) {
 function error(message, properties = {}) {
   issueCommand("error", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
 }
+function warning(message, properties = {}) {
+  issueCommand("warning", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
+}
 function info(message) {
   process.stdout.write(message + os3.EOL);
 }
@@ -20433,11 +20436,11 @@ var httpClient = __toESM(require_lib(), 1);
 var import_undici2 = __toESM(require_undici(), 1);
 var __awaiter2 = function(thisArg, _arguments, P, generator) {
   function adopt(value) {
-    return value instanceof P ? value : new P(function(resolve) {
-      resolve(value);
+    return value instanceof P ? value : new P(function(resolve3) {
+      resolve3(value);
     });
   }
-  return new (P || (P = Promise))(function(resolve, reject) {
+  return new (P || (P = Promise))(function(resolve3, reject) {
     function fulfilled(value) {
       try {
         step(generator.next(value));
@@ -20453,7 +20456,7 @@ var __awaiter2 = function(thisArg, _arguments, P, generator) {
       }
     }
     function step(result) {
-      result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected);
+      result.done ? resolve3(result.value) : adopt(result.value).then(fulfilled, rejected);
     }
     step((generator = generator.apply(thisArg, _arguments || [])).next());
   });
@@ -24545,21 +24548,35 @@ function getOctokit(token, options, ...additionalPlugins) {
 }
 
 // src/comment.ts
+var MAX_LENGTH = 65536;
 function marker(header2) {
   return `<!-- mutation-report ${header2} -->`;
 }
-async function upsert(client, marker2, body) {
+function heading(header2) {
+  return header2 === "pitest" ? "## Mutation Testing" : `## Mutation Testing (${header2})`;
+}
+function assemble(header2, body) {
+  return `${heading(header2)}
+
+${body}
+${marker(header2)}`;
+}
+function bodyLimit(header2) {
+  return MAX_LENGTH - assemble(header2, "").length;
+}
+async function upsert(client, header2, body) {
+  const tag = marker(header2);
   const login = (await client.viewer()).replace("[bot]", "");
   const previous = (await client.list()).find(
-    (comment) => comment.author === login && !comment.minimized && comment.body.includes(marker2)
+    (comment) => comment.author === login && !comment.minimized && comment.body.includes(tag)
   );
   if (previous === void 0 && body === null) {
     return "skipped";
   }
-  const text = `## Mutation Testing
-
-${body ?? "Nothing to report for the latest push."}
-${marker2}`;
+  const text = assemble(
+    header2,
+    body ?? "Nothing to report for the latest push."
+  );
   if (previous === void 0) {
     await client.create(text);
     return "created";
@@ -24570,13 +24587,13 @@ ${marker2}`;
 
 // src/gather.ts
 import { glob, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { resolve } from "node:path";
 async function readReports(pattern, root) {
   const paths = await Array.fromAsync(glob(pattern, { cwd: root }));
   return Promise.all(
     paths.sort().map(async (path) => ({
-      module: path.split(/[\\/]/)[0],
-      xml: await readFile(join(root, path), "utf8")
+      path,
+      xml: await readFile(resolve(root, path), "utf8")
     }))
   );
 }
@@ -27071,21 +27088,21 @@ var Matcher = class {
    * @returns {string}
    */
   toString(separator, includeNamespace = true) {
-    const sep3 = separator || this.separator;
-    const isDefault = sep3 === this.separator && includeNamespace === true;
+    const sep4 = separator || this.separator;
+    const isDefault = sep4 === this.separator && includeNamespace === true;
     if (isDefault) {
       if (this._pathStringCache !== null) {
         return this._pathStringCache;
       }
       const result = this.path.map(
         (n) => n.namespace ? `${n.namespace}:${n.tag}` : n.tag
-      ).join(sep3);
+      ).join(sep4);
       this._pathStringCache = result;
       return result;
     }
     return this.path.map(
       (n) => includeNamespace && n.namespace ? `${n.namespace}:${n.tag}` : n.tag
-    ).join(sep3);
+    ).join(sep4);
   }
   /**
    * Get path as array of tag names.
@@ -28604,8 +28621,8 @@ function readStopNodeData(xmlData, tagName, i) {
           const nextLt = xmlData.indexOf("<", i + 1);
           if (nextLt === -1 || nextLt > nextGt) {
             const exp = xmlData.substring(i + 1, nextGt);
-            const sep3 = exp.search(/\s/);
-            const name = sep3 === -1 ? exp : exp.substring(0, sep3);
+            const sep4 = exp.search(/\s/);
+            const name = sep4 === -1 ? exp : exp.substring(0, sep4);
             if (name === tagName && exp[exp.length - 1] !== "/") openTagCount++;
             i = nextGt;
           }
@@ -28831,31 +28848,64 @@ var parser = new XMLParser({
   isArray: (name) => name === "mutation",
   parseTagValue: false
 });
-function parse3(xml) {
-  const document = parser.parse(xml, true);
-  const mutations = document.mutations?.mutation ?? [];
-  return mutations.map((mutation) => ({
-    mutatedClass: mutation.mutatedClass,
-    sourceFile: mutation.sourceFile,
-    status: mutation["@_status"],
-    detected: mutation["@_detected"] === "true"
-  }));
+function parse3(xml, path) {
+  try {
+    return readMutations(xml);
+  } catch (error2) {
+    const { message } = error2;
+    throw new Error(`${path}: ${message}`, { cause: error2 });
+  }
 }
-function tally(module, mutations) {
+function readMutations(xml) {
+  const document = parser.parse(xml, true);
+  checkRoot(document);
+  const mutations = document.mutations.mutation ?? [];
+  return mutations.map((mutation, index) => {
+    const read = (key, field) => requireText(mutation[key], index + 1, field);
+    return {
+      mutatedClass: read("mutatedClass", "<mutatedClass>"),
+      sourceFile: read("sourceFile", "<sourceFile>"),
+      status: read("@_status", "status attribute"),
+      detected: read("@_detected", "detected attribute") === "true"
+    };
+  });
+}
+function checkRoot(document) {
+  const roots = Object.keys(document).filter((key) => !key.startsWith("?"));
+  if (!Object.hasOwn(document, "mutations")) {
+    throw new Error(
+      `Not a PITest report: the root element is <${roots[0]}>, not <mutations>.`
+    );
+  }
+  if (roots.length > 1 || Array.isArray(document.mutations)) {
+    throw new Error(
+      "Not a PITest report: <mutations> must be the only top-level element."
+    );
+  }
+}
+function requireText(value, number, field) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`Mutation ${number} has no ${field}.`);
+  }
+  return value;
+}
+function tally(mutations, locate) {
   const files = /* @__PURE__ */ new Map();
   for (const mutation of mutations) {
-    const packageName = mutation.mutatedClass.slice(
-      0,
-      mutation.mutatedClass.lastIndexOf(".")
-    );
-    const path = `${module}/src/main/java/${packageName.replaceAll(".", "/")}/${mutation.sourceFile}`;
-    const counts = files.get(path) ?? {
-      path,
-      killed: 0,
-      survived: 0,
-      noCoverage: 0
-    };
-    files.set(path, counts);
+    const lastDot = mutation.mutatedClass.lastIndexOf(".");
+    const directory = lastDot === -1 ? "" : `${mutation.mutatedClass.slice(0, lastDot).replaceAll(".", "/")}/`;
+    const source = `${directory}${mutation.sourceFile}`;
+    let counts = files.get(source);
+    if (counts === void 0) {
+      counts = {
+        source,
+        path: locate(source),
+        killed: 0,
+        survived: 0,
+        noCoverage: 0
+      };
+      files.set(source, counts);
+    }
     if (mutation.detected) {
       counts.killed++;
     } else if (mutation.status === "NO_COVERAGE") {
@@ -28873,7 +28923,7 @@ function linkTarget(serverUrl, repo, pullRequest) {
   }
   return { repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`, sha };
 }
-function render(repositoryUrl, sha, files) {
+function render(repositoryUrl, sha, files, maxLength) {
   if (files.length === 0) {
     return null;
   }
@@ -28884,16 +28934,30 @@ function render(repositoryUrl, sha, files) {
     total.noCoverage += file.noCoverage;
   }
   const rows = files.toSorted(byStrengthThenName).map((file) => {
-    const name = fileName(file.path);
-    return `| [${name}](${repositoryUrl}/blob/${sha}/${file.path}) | ${cells(file)} |`;
+    const shown = file.path === null ? file.source : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${file.path})`;
+    return `| ${shown} | ${cells(file)} |`;
   });
-  return [
-    header("Overall"),
-    `| All changed classes | ${cells(total)} |`,
-    "",
-    header("File"),
-    ...rows
-  ].join("\n");
+  const overall = `${header("Overall")}
+| All mutated classes | ${cells(total)} |`;
+  return fit(overall, rows, maxLength);
+}
+function fit(overall, rows, maxLength) {
+  let rowsLength = rows.reduce((sum, row) => sum + row.length + 1, 0);
+  for (let dropped = 0; dropped < rows.length; dropped++) {
+    const above = dropped === 0 ? [overall] : [overall, omittedLine(dropped)];
+    const top = [...above, header("File")].join("\n\n");
+    if (top.length + rowsLength <= maxLength) {
+      return [top, ...rows.slice(dropped)].join("\n");
+    }
+    rowsLength -= rows[dropped].length + 1;
+  }
+  return `${overall}
+
+${omittedLine(rows.length)}`;
+}
+function omittedLine(count) {
+  const subject = count === 1 ? "One file with the highest test strength is" : `${count} files with the highest test strength are`;
+  return `${subject} not shown, to keep the comment within GitHub's size limit.`;
 }
 function byStrengthThenName(first, second) {
   const a = strength(first);
@@ -28903,7 +28967,13 @@ function byStrengthThenName(first, second) {
     if (b === null) return -1;
     return b - a;
   }
-  return compare(fileName(first.path), fileName(second.path)) || compare(first.path, second.path);
+  return compare(fileName(first.source), fileName(second.source)) || compare(first.source, second.source) || comparePaths(first.path, second.path);
+}
+function comparePaths(first, second) {
+  if (first === null || second === null) {
+    return Number(first === null) - Number(second === null);
+  }
+  return compare(first, second);
 }
 function compare(first, second) {
   return first < second ? -1 : first > second ? 1 : 0;
@@ -28931,8 +29001,71 @@ function header(first) {
 |:---|:---|:---|:---:|`;
 }
 
+// src/sources.ts
+import { execFile } from "node:child_process";
+import { isAbsolute, relative, resolve as resolve2, sep as sep3 } from "node:path";
+import { promisify } from "node:util";
+var run = promisify(execFile);
+async function listTrackedFiles(root) {
+  const { stdout } = await run("git", ["ls-files", "-z"], {
+    cwd: root,
+    maxBuffer: Infinity
+  });
+  const files = stdout.split("\0");
+  files.pop();
+  return files;
+}
+function sourceLocator(root, files) {
+  const byName = /* @__PURE__ */ new Map();
+  for (const file of files) {
+    const name = baseName(file);
+    const named = byName.get(name) ?? [];
+    named.push(file);
+    byName.set(name, named);
+  }
+  return (reportPath) => {
+    const folders = foldersAbove(root, reportPath);
+    return (source) => {
+      const matches = (byName.get(baseName(source)) ?? []).filter(
+        (file) => file === source || file.endsWith(`/${source}`)
+      );
+      for (const folder of folders) {
+        const inFolder = matches.filter(
+          (file) => folder === "" || file.startsWith(`${folder}/`)
+        );
+        if (inFolder.length > 0) {
+          return shallowest(inFolder);
+        }
+      }
+      return null;
+    };
+  };
+}
+function foldersAbove(root, reportPath) {
+  const fromRoot = relative(root, resolve2(root, reportPath));
+  if (isAbsolute(fromRoot) || fromRoot === ".." || fromRoot.startsWith(`..${sep3}`)) {
+    return [""];
+  }
+  const segments = fromRoot.split(sep3);
+  segments.pop();
+  const folders = [];
+  for (let length = segments.length; length >= 0; length--) {
+    folders.push(segments.slice(0, length).join("/"));
+  }
+  return folders;
+}
+function shallowest(files) {
+  const depth = (file) => file.split("/").length;
+  const fewest = Math.min(...files.map(depth));
+  const found = files.filter((file) => depth(file) === fewest);
+  return found.length === 1 ? found[0] : null;
+}
+function baseName(path) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
 // src/main.ts
-async function run() {
+async function run2() {
   if (context2.eventName !== "pull_request") {
     setFailed("mutation-report runs only on pull_request events.");
     return;
@@ -28940,28 +29073,44 @@ async function run() {
   const pattern = getInput("reports", { required: true });
   const header2 = getInput("header", { required: true });
   const token = getInput("github-token", { required: true });
-  const reports = await readReports(
-    pattern,
-    process.env.GITHUB_WORKSPACE ?? process.cwd()
-  );
+  const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
+  const reports = await readReports(pattern, root);
+  let tracked = [];
+  if (reports.length > 0) {
+    try {
+      tracked = await listTrackedFiles(root);
+    } catch (error2) {
+      const message = error2 instanceof Error ? error2.message : String(error2);
+      warning(
+        `Could not list the repository's files with git, so no file is linked: ${message}`
+      );
+    }
+  }
+  const locateFrom = sourceLocator(root, tracked);
   const files = reports.flatMap(
-    (report) => tally(report.module, parse3(report.xml))
+    (report) => tally(parse3(report.xml, report.path), locateFrom(report.path))
   );
+  const unfound = files.filter((file) => file.path === null).length;
+  if (unfound > 0) {
+    info(
+      `${unfound} source file(s) were not found in the repository, so their rows have no link.`
+    );
+  }
   const { repositoryUrl, sha } = linkTarget(
     context2.serverUrl,
     context2.repo,
     context2.payload.pull_request
   );
-  const body = render(repositoryUrl, sha, files);
+  const body = render(repositoryUrl, sha, files, bodyLimit(header2));
   const outcome = await upsert(
     commentClient(getOctokit(token), context2.issue),
-    marker(header2),
+    header2,
     body
   );
   info(`Read ${reports.length} report(s); comment ${outcome}.`);
 }
 try {
-  await run();
+  await run2();
 } catch (error2) {
   setFailed(error2 instanceof Error ? error2.message : String(error2));
 }
