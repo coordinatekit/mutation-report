@@ -79,44 +79,55 @@ describe("upsert", () => {
   it("creates a comment when none exists", async () => {
     const client = new FakeClient();
 
-    const outcome = await upsert(client, MARKER, "tables");
+    const outcome = await upsert(client, "pitest", "tables");
 
     assert.equal(outcome, "created");
-    assert.equal(client.created.length, 1);
-    assert.ok(client.created[0].startsWith("## Mutation Testing\n\ntables"));
-    assert.ok(client.created[0].endsWith(`\n${MARKER}`));
+    assert.deepEqual(client.created, [
+      `## Mutation Testing\n\ntables\n${MARKER}`,
+    ]);
     assert.deepEqual(client.updated, []);
+  });
+
+  it("shows a header other than the default in the heading", async () => {
+    const client = new FakeClient();
+
+    await upsert(client, "pitest-nightly", "tables");
+
+    assert.deepEqual(client.created, [
+      "## Mutation Testing (pitest-nightly)\n\ntables\n<!-- mutation-report pitest-nightly -->",
+    ]);
   });
 
   it("updates the existing comment", async () => {
     const client = new FakeClient(comment(7));
 
-    const outcome = await upsert(client, MARKER, "tables");
+    const outcome = await upsert(client, "pitest", "tables");
 
     assert.equal(outcome, "updated");
-    assert.equal(client.updated.length, 1);
-    assert.equal(client.updated[0].id, 7);
-    assert.ok(client.updated[0].body.includes("tables"));
-    assert.ok(client.updated[0].body.endsWith(`\n${MARKER}`));
+    assert.deepEqual(client.updated, [
+      { id: 7, body: `## Mutation Testing\n\ntables\n${MARKER}` },
+    ]);
     assert.deepEqual(client.created, []);
   });
 
   it("updates the existing comment to say there is nothing to report", async () => {
     const client = new FakeClient(comment(7));
 
-    const outcome = await upsert(client, MARKER, null);
+    const outcome = await upsert(client, "pitest", null);
 
     assert.equal(outcome, "updated");
-    assert.ok(
-      client.updated[0].body.includes("Nothing to report for the latest push."),
-    );
-    assert.ok(client.updated[0].body.endsWith(`\n${MARKER}`));
+    assert.deepEqual(client.updated, [
+      {
+        id: 7,
+        body: `## Mutation Testing\n\nNothing to report for the latest push.\n${MARKER}`,
+      },
+    ]);
   });
 
   it("skips when there is nothing to report and no comment", async () => {
     const client = new FakeClient();
 
-    const outcome = await upsert(client, MARKER, null);
+    const outcome = await upsert(client, "pitest", null);
 
     assert.equal(outcome, "skipped");
     assert.deepEqual(client.created, []);
@@ -126,7 +137,7 @@ describe("upsert", () => {
   it("takes the first matching comment", async () => {
     const client = new FakeClient(comment(1), comment(2));
 
-    await upsert(client, MARKER, "tables");
+    await upsert(client, "pitest", "tables");
 
     assert.deepEqual(
       client.updated.map((update) => update.id),
@@ -145,7 +156,7 @@ describe("upsert", () => {
     it(`ignores ${description}`, async () => {
       const client = new FakeClient(comment(1, overrides));
 
-      const outcome = await upsert(client, MARKER, "tables");
+      const outcome = await upsert(client, "pitest", "tables");
 
       assert.equal(outcome, "created");
       assert.deepEqual(client.updated, []);

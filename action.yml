@@ -9,7 +9,9 @@ inputs:
     required: false
     default: ${{ github.token }}
   header:
-    description: Names the comment, so that two uses on one pull request keep separate comments.
+    description: >-
+      Keys the comment, so that two uses on one pull request keep separate comments. The comment's heading shows any value
+      other than the default, pitest.
     required: false
     default: pitest
   reports:

@@ -16,7 +16,7 @@
 import * as core from "@actions/core";
 import { context, getOctokit } from "@actions/github";
 
-import { marker, upsert } from "./comment.ts";
+import { upsert } from "./comment.ts";
 import { readReports } from "./gather.ts";
 import { commentClient } from "./github.ts";
 import { linkTarget, parse, render, tally } from "./report.ts";
@@ -46,7 +46,7 @@ async function run(): Promise<void> {
 
   const outcome = await upsert(
     commentClient(getOctokit(token), context.issue),
-    marker(header),
+    header,
     body,
   );
   core.info(`Read ${reports.length} report(s); comment ${outcome}.`);

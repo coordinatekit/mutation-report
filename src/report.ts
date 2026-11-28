@@ -172,7 +172,7 @@ export function render(
   });
   return [
     header("Overall"),
-    `| All changed classes | ${cells(total)} |`,
+    `| All mutated classes | ${cells(total)} |`,
     "",
     header("File"),
     ...rows,

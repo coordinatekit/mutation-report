@@ -20,11 +20,11 @@ Run the step only after PITest succeeds. Do not add `if: always()`. A failed PIT
 
 ## Inputs
 
-| Input          | Default                                | Description                                                                                       |
-| -------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `reports`      | `*/build/reports/pitest/mutations.xml` | Glob for the reports, relative to the workspace. Each match starts with its module's directory.   |
-| `header`       | `pitest`                               | Names the comment. Two uses on one pull request need different headers to keep separate comments. |
-| `github-token` | `${{ github.token }}`                  | Token that posts the comment. It needs `pull-requests: write`.                                    |
+| Input          | Default                                | Description                                                                                                                                      |
+| -------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reports`      | `*/build/reports/pitest/mutations.xml` | Glob for the reports, relative to the workspace. Each match starts with its module's directory.                                                  |
+| `header`       | `pitest`                               | Keys the comment, and shows in its heading unless it is `pitest`. Two uses on one pull request need different headers to keep separate comments. |
+| `github-token` | `${{ github.token }}`                  | Token that posts the comment. It needs `pull-requests: write`.                                                                                   |
 
 A report's module is the first segment of its path, so modules have to sit directly under the workspace. Source files are linked under `<module>/src/main/java`. Every file the glob matches has to be a PITest report. The step fails, naming the file, if one has malformed XML, does not have `<mutations>` as its only top-level element, or has a mutant with a missing or empty `mutatedClass`, `sourceFile`, `status`, or `detected`.
 
@@ -38,6 +38,8 @@ A report's module is the first segment of its path, so modules have to sit direc
 | No                   | No             | Does nothing.                                                   |
 
 The action finds its comment by a hidden `<!-- mutation-report {header} -->` marker, among the comments its token's own account wrote. It passes over a minimized comment and creates a new one.
+
+The comment's heading is "Mutation Testing" when `header` is `pitest`. Any other value follows in parentheses, so `nightly` gives "Mutation Testing (nightly)".
 
 The comment has an overall table and a table with one row per source file, which links to the file at the pull request's head commit. Files with the highest test strength come first, and files with the same strength sort by name. Files whose strength is `n/a` come last. Nested classes count toward their outer class's file.
 

@@ -331,7 +331,7 @@ describe("render", () => {
     const lines = renderLines(file("A.java", 3, 1, 2), file("B.java", 5, 1, 1));
 
     assert.match(
-      row(lines, "All changed classes"),
+      row(lines, "All mutated classes"),
       /\| 61\.5% \(8\/13\) \| 80\.0% \(8\/10\) \| 🍏 \|$/,
     );
   });
@@ -349,7 +349,7 @@ describe("render", () => {
       [
         "| Overall | Mutation coverage | Test strength | |",
         "|:---|:---|:---|:---:|",
-        "| All changed classes | 61.9% (13/21) | 76.5% (13/17) | 🍎 |",
+        "| All mutated classes | 61.9% (13/21) | 76.5% (13/17) | 🍎 |",
         "",
         "| File | Mutation coverage | Test strength | |",
         "|:---|:---|:---|:---:|",

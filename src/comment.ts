@@ -42,27 +42,35 @@ export function marker(header: string): string {
   return `<!-- mutation-report ${header} -->`;
 }
 
+/** The visible heading of the comment for `header`, which leaves out the default `pitest`. */
+function heading(header: string): string {
+  return header === "pitest"
+    ? "## Mutation Testing"
+    : `## Mutation Testing (${header})`;
+}
+
 /**
- * Posts `body` in the comment that carries `marker`. A `null` body means there is nothing to report:
+ * Posts `body` in the comment for `header`. A `null` body means there is nothing to report:
  * an existing comment is updated to say so, and no new comment is created.
  */
 export async function upsert(
   client: CommentClient,
-  marker: string,
+  header: string,
   body: string | null,
 ): Promise<Outcome> {
+  const tag = marker(header);
   // A comment's author login leaves off the suffix that the viewer login has.
   const login = (await client.viewer()).replace("[bot]", "");
   const previous = (await client.list()).find(
     (comment) =>
       comment.author === login &&
       !comment.minimized &&
-      comment.body.includes(marker),
+      comment.body.includes(tag),
   );
   if (previous === undefined && body === null) {
     return "skipped";
   }
-  const text = `## Mutation Testing\n\n${body ?? "Nothing to report for the latest push."}\n${marker}`;
+  const text = `${heading(header)}\n\n${body ?? "Nothing to report for the latest push."}\n${tag}`;
   if (previous === undefined) {
     await client.create(text);
     return "created";
