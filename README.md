@@ -20,13 +20,17 @@ Run the step only after PITest succeeds. Do not add `if: always()`. A failed PIT
 
 ## Inputs
 
-| Input          | Default                                | Description                                                                                                                                      |
-| -------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `reports`      | `*/build/reports/pitest/mutations.xml` | Glob for the reports, relative to the workspace. Each match starts with its module's directory.                                                  |
-| `header`       | `pitest`                               | Keys the comment, and shows in its heading unless it is `pitest`. Two uses on one pull request need different headers to keep separate comments. |
-| `github-token` | `${{ github.token }}`                  | Token that posts the comment. It needs `pull-requests: write`.                                                                                   |
+| Input          | Default                                                      | Description                                                                                                                                      |
+| -------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reports`      | `**/{build/reports/pitest,target/pit-reports}/mutations.xml` | Glob for the reports, relative to the workspace.                                                                                                 |
+| `header`       | `pitest`                                                     | Keys the comment, and shows in its heading unless it is `pitest`. Two uses on one pull request need different headers to keep separate comments. |
+| `github-token` | `${{ github.token }}`                                        | Token that posts the comment. It needs `pull-requests: write`.                                                                                   |
 
-A report's module is the first segment of its path, so modules have to sit directly under the workspace. Source files are linked under `<module>/src/main/java`. Every file the glob matches has to be a PITest report. The step fails, naming the file, if one has malformed XML, does not have `<mutations>` as its only top-level element, or has a mutant with a missing or empty `mutatedClass`, `sourceFile`, `status`, or `detected`.
+The default `reports` finds Gradle's and Maven's report locations at any depth, so it covers a single-module project, a nested module such as `libs/core`, and a report aggregated at the root. Maven's `timestampedReports` option puts each report in a dated folder, so a project that enables it has to set `reports`. Every file the glob matches has to be a PITest report. The step fails, naming the file, if one has malformed XML, does not have `<mutations>` as its only top-level element, or has a mutant with a missing or empty `mutatedClass`, `sourceFile`, `status`, or `detected`.
+
+The action finds each source file among the files git tracks in the checkout, and assumes the workspace is the repository's root. A mutant's package and source file name give a path such as `org/example/Banner.java`, and a tracked file matches when its path ends with those whole segments, so `app/src/main/java/org/example/Banner.java` matches and `app/src/main/java/xorg/example/Banner.java` does not. The search starts at the report's folder and moves up one parent at a time, stopping at the first folder that holds a match anywhere below it. For `app/build/reports/pitest/mutations.xml`, the module's own `app/src/main/java/org/example/Banner.java` wins over a copy in a sibling module. When that folder holds several matches, the one with the fewest folders is linked, and if two or more tie for fewest, the file is not linked. A report outside the workspace searches the whole repository.
+
+A file the search does not find shows its package path, such as `org/example/Banner.java`, without a link. That includes generated sources and files whose folders do not mirror their package, which Kotlin allows. Links need a git checkout. Without one, the action logs a warning and links no file.
 
 ## The comment
 
@@ -41,7 +45,7 @@ The action finds its comment by a hidden `<!-- mutation-report {header} -->` mar
 
 The comment's heading is "Mutation Testing" when `header` is `pitest`. Any other value follows in parentheses, so `nightly` gives "Mutation Testing (nightly)".
 
-The comment has an overall table and a table with one row per source file, which links to the file at the pull request's head commit. Files with the highest test strength come first, and files with the same strength sort by name. Files whose strength is `n/a` come last. Nested classes count toward their outer class's file.
+The comment has an overall table and a table with one row per source file. A row links the file's name to the file at the pull request's head commit when the file was found. Files with the highest test strength come first, and files with the same strength sort by name, then by package path. Files whose strength is `n/a` come last. Nested classes count toward their outer class's file.
 
 GitHub limits a comment to 65,536 characters. When the comment would be longer, the file table leaves out as few rows as it can from the top, so files with the highest test strength go first and files whose strength is `n/a` go last. A line above the file table says how many files are missing. The file table is left out if no row fits. The overall table still counts every file.
 

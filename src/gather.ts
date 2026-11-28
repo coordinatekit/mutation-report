@@ -14,21 +14,20 @@
  * limitations under the License.
  */
 import { glob, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { resolve } from "node:path";
 
 /**
- * A report's text, the module that wrote it, and its path as matched, which is relative to the root for a relative
- * pattern and uses the platform's separators.
+ * A report's text and its path as matched, which is relative to the root for a relative pattern, absolute for an
+ * absolute one, and uses the platform's separators.
  */
 export interface Report {
-  module: string;
   path: string;
   xml: string;
 }
 
 /**
  * Reads every report matching `pattern` under `root`, in path order. A module that wrote no report
- * has no match, so it is skipped. The module is the first segment of the report's path.
+ * has no match, so it is skipped.
  */
 export async function readReports(
   pattern: string,
@@ -37,9 +36,8 @@ export async function readReports(
   const paths = await Array.fromAsync(glob(pattern, { cwd: root }));
   return Promise.all(
     paths.sort().map(async (path) => ({
-      module: path.split(/[\\/]/)[0],
       path,
-      xml: await readFile(join(root, path), "utf8"),
+      xml: await readFile(resolve(root, path), "utf8"),
     })),
   );
 }

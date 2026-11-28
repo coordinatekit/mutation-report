@@ -28,8 +28,8 @@ jobs:
           cat > smoke/build/reports/pitest/mutations.xml <<'XML'
           <mutations>
             <mutation detected='false' status='SURVIVED'>
-              <sourceFile>Banner.java</sourceFile>
-              <mutatedClass>org.example.Banner</mutatedClass>
+              <sourceFile>report.ts</sourceFile>
+              <mutatedClass>src.report</mutatedClass>
             </mutation>
           </mutations>
           XML
@@ -58,10 +58,11 @@ jobs:
             echo "::error::smoke: expected one comment, found $count"
             exit 1
           fi
-          # The comment must show the smoke heading, the Banner.java row, and its survived mutant (0 of 1 killed).
+          # The comment must show the smoke heading, a linked row for the tracked src/report.ts, and its survived mutant
+          # (0 of 1 killed).
           body=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- mutation-report smoke -->"))) | .body')
-          for expected in "## Mutation Testing (smoke)" "[Banner.java](" "| 0.0% (0/1) | 0.0% (0/1) |"; do
+          for expected in "## Mutation Testing (smoke)" "[report.ts](" "| 0.0% (0/1) | 0.0% (0/1) |"; do
             if ! grep -qF -- "$expected" <<<"$body"; then
               echo "::error::smoke: the comment does not contain: $expected"
               exit 1

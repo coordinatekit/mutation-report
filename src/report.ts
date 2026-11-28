@@ -30,10 +30,20 @@ export interface Counts {
   noCoverage: number;
 }
 
-/** The counts for one source file, named by its path from the repository root. */
+/**
+ * The counts for one source file. The `source` is the file's package path and name, such as `org/example/Banner.java`,
+ * and `path` is where it is in the repository, or `null` when it was not found, in which case its row has no link.
+ */
 export interface FileCounts extends Counts {
-  path: string;
+  source: string;
+  path: string | null;
 }
+
+/**
+ * Finds a source file, given its package path and name, such as `org/example/Banner.java`. It returns the file's path
+ * from the repository root with `/` separators, or `null` when there is no single file to link.
+ */
+export type Locate = (source: string) => string | null;
 
 /** The lowest test strength that is marked as passing. */
 const THRESHOLD = 0.8;
@@ -103,8 +113,11 @@ function requireText(value: unknown, number: number, field: string): string {
   return value;
 }
 
-/** Counts a module's mutants per source file, in the order the files first appear. */
-export function tally(module: string, mutations: Mutation[]): FileCounts[] {
+/**
+ * Counts a report's mutants per source file, in the order the files first appear. It calls `locate` once for each
+ * file to find its path in the repository.
+ */
+export function tally(mutations: Mutation[], locate: Locate): FileCounts[] {
   const files = new Map<string, FileCounts>();
   for (const mutation of mutations) {
     // Foo$Inner keeps its package, since the nested class name has no dot.
@@ -114,14 +127,18 @@ export function tally(module: string, mutations: Mutation[]): FileCounts[] {
       lastDot === -1
         ? ""
         : `${mutation.mutatedClass.slice(0, lastDot).replaceAll(".", "/")}/`;
-    const path = `${module}/src/main/java/${directory}${mutation.sourceFile}`;
-    const counts = files.get(path) ?? {
-      path,
-      killed: 0,
-      survived: 0,
-      noCoverage: 0,
-    };
-    files.set(path, counts);
+    const source = `${directory}${mutation.sourceFile}`;
+    let counts = files.get(source);
+    if (counts === undefined) {
+      counts = {
+        source,
+        path: locate(source),
+        killed: 0,
+        survived: 0,
+        noCoverage: 0,
+      };
+      files.set(source, counts);
+    }
     if (mutation.detected) {
       counts.killed++;
     } else if (mutation.status === "NO_COVERAGE") {
@@ -152,7 +169,8 @@ export function linkTarget(
 }
 
 /**
- * Renders the overall and per-file tables, or returns `null` when there are no mutants. To fit within `maxLength`, it
+ * Renders the overall and per-file tables, or returns `null` when there are no mutants. A file with a path links its
+ * name to the file, and a file without one shows its `source` as plain text. To fit within `maxLength`, it
  * leaves out as few file rows as it can from the top of the table and adds a line between the two tables saying how
  * many. It omits the file table if no row remains. The overall row counts every file. With every row left out, the
  * result can still be longer than `maxLength`.
@@ -173,8 +191,11 @@ export function render(
     total.noCoverage += file.noCoverage;
   }
   const rows = files.toSorted(byStrengthThenName).map((file) => {
-    const name = fileName(file.path);
-    return `| [${name}](${repositoryUrl}/blob/${sha}/${file.path}) | ${cells(file)} |`;
+    const shown =
+      file.path === null
+        ? file.source
+        : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${file.path})`;
+    return `| ${shown} | ${cells(file)} |`;
   });
   const overall = `${header("Overall")}\n| All mutated classes | ${cells(total)} |`;
   return fit(overall, rows, maxLength);
@@ -212,9 +233,18 @@ function byStrengthThenName(first: FileCounts, second: FileCounts): number {
     return b - a;
   }
   return (
-    compare(fileName(first.path), fileName(second.path)) ||
-    compare(first.path, second.path)
+    compare(fileName(first.source), fileName(second.source)) ||
+    compare(first.source, second.source) ||
+    comparePaths(first.path, second.path)
   );
+}
+
+/** Orders by path, with `null` after any path. */
+function comparePaths(first: string | null, second: string | null): number {
+  if (first === null || second === null) {
+    return Number(first === null) - Number(second === null);
+  }
+  return compare(first, second);
 }
 
 function compare(first: string, second: string): number {

@@ -52,18 +52,19 @@ function mutation(mutatedClass: string, sourceFile: string): Mutation {
   return { mutatedClass, sourceFile, status: "KILLED", detected: true };
 }
 
+/** Finds every source in the `app` module's Java source root. */
+function locate(source: string): string {
+  return `app/src/main/java/${source}`;
+}
+
 function file(
   name: string,
   killed: number,
   survived: number,
   noCoverage = 0,
 ): FileCounts {
-  return {
-    path: `app/src/main/java/org/example/${name}`,
-    killed,
-    survived,
-    noCoverage,
-  };
+  const source = `org/example/${name}`;
+  return { source, path: locate(source), killed, survived, noCoverage };
 }
 
 function renderLines(...files: FileCounts[]): string[] {
@@ -219,11 +220,11 @@ describe("tally", () => {
     ];
 
     const [counts] = tally(
-      "app",
       parse(
         reportXml(...statuses.map((status) => mutationXml(status, true))),
         PATH,
       ),
+      locate,
     );
 
     assert.equal(counts.killed, statuses.length);
@@ -238,7 +239,7 @@ describe("tally", () => {
       mutationXml("SURVIVED", false),
     );
 
-    const [counts] = tally("app", parse(xml, PATH));
+    const [counts] = tally(parse(xml, PATH), locate);
 
     assert.equal(counts.killed, 0);
     assert.equal(counts.survived, 1);
@@ -246,34 +247,41 @@ describe("tally", () => {
   });
 
   it("attributes a nested class to its outer class's file", () => {
-    const files = tally("app", [
-      mutation("org.example.Banner", "Banner.java"),
-      mutation("org.example.Banner$Segment", "Banner.java"),
-      mutation("org.example.Banner$1", "Banner.java"),
-    ]);
+    const files = tally(
+      [
+        mutation("org.example.Banner", "Banner.java"),
+        mutation("org.example.Banner$Segment", "Banner.java"),
+        mutation("org.example.Banner$1", "Banner.java"),
+      ],
+      locate,
+    );
 
     assert.equal(files.length, 1);
+    assert.equal(files[0].source, "org/example/Banner.java");
     assert.equal(files[0].path, "app/src/main/java/org/example/Banner.java");
     assert.equal(files[0].killed, 3);
   });
 
   it("puts a default package class's file directly in the source root", () => {
-    const files = tally("app", [
-      mutation("Foo", "Foo.java"),
-      mutation("Foo$Bar", "Foo.java"),
-    ]);
+    const files = tally(
+      [mutation("Foo", "Foo.java"), mutation("Foo$Bar", "Foo.java")],
+      locate,
+    );
 
     assert.deepEqual(
-      files.map((counts) => counts.path),
-      ["app/src/main/java/Foo.java"],
+      files.map(({ source, path }) => ({ source, path })),
+      [{ source: "Foo.java", path: "app/src/main/java/Foo.java" }],
     );
   });
 
   it("keeps same-named files in different packages apart", () => {
-    const files = tally("app", [
-      mutation("org.example.one.Plugin", "Plugin.java"),
-      mutation("org.example.two.Plugin", "Plugin.java"),
-    ]);
+    const files = tally(
+      [
+        mutation("org.example.one.Plugin", "Plugin.java"),
+        mutation("org.example.two.Plugin", "Plugin.java"),
+      ],
+      locate,
+    );
 
     assert.deepEqual(
       files.map((counts) => counts.path),
@@ -282,6 +290,42 @@ describe("tally", () => {
         "app/src/main/java/org/example/two/Plugin.java",
       ],
     );
+  });
+
+  it("looks up each source file once, by its package path", () => {
+    const looked: string[] = [];
+
+    tally(
+      [
+        mutation("org.example.Banner", "Banner.java"),
+        mutation("Foo", "Foo.java"),
+        mutation("org.example.Banner$1", "Banner.java"),
+        mutation("Foo$Bar", "Foo.java"),
+      ],
+      (source) => {
+        looked.push(source);
+        return locate(source);
+      },
+    );
+
+    assert.deepEqual(looked, ["org/example/Banner.java", "Foo.java"]);
+  });
+
+  it("gives a source file that is not found no path", () => {
+    const files = tally(
+      [mutation("org.example.Banner", "Banner.java")],
+      () => null,
+    );
+
+    assert.deepEqual(files, [
+      {
+        source: "org/example/Banner.java",
+        path: null,
+        killed: 1,
+        survived: 0,
+        noCoverage: 0,
+      },
+    ]);
   });
 });
 
@@ -433,13 +477,62 @@ describe("render", () => {
     const counts = { killed: 1, survived: 0, noCoverage: 0 };
 
     const lines = renderLines(
-      { path: "app/src/main/java/org/zeta/Foo.java", ...counts },
-      { path: "app/src/main/java/org/alpha/Foo.java", ...counts },
+      {
+        source: "org/zeta/Foo.java",
+        path: "app/src/main/java/org/zeta/Foo.java",
+        ...counts,
+      },
+      {
+        source: "org/alpha/Foo.java",
+        path: "app/src/main/java/org/alpha/Foo.java",
+        ...counts,
+      },
     );
 
     assert.deepEqual(rowOrder(lines, /org\/(\w+)\/Foo\.java\)/), [
       "alpha",
       "zeta",
+    ]);
+  });
+
+  it("shows a file without a path as its package path, unlinked", () => {
+    const lines = renderLines({
+      source: "org/example/Banner.java",
+      path: null,
+      killed: 1,
+      survived: 0,
+      noCoverage: 0,
+    });
+
+    assert.equal(
+      row(lines, "Banner.java"),
+      "| org/example/Banner.java | 100.0% (1/1) | 100.0% (1/1) | 🍏 |",
+    );
+  });
+
+  it("orders tied linked and unlinked files by name, then package path, then path", () => {
+    const counts = { killed: 1, survived: 0, noCoverage: 0 };
+    const at = (source: string, path: string | null): FileCounts => ({
+      source,
+      path,
+      ...counts,
+    });
+
+    const lines = renderLines(
+      at("Acme/Zed.java", null),
+      at("org/zeta/Beta.java", "app/src/main/java/org/zeta/Beta.java"),
+      at("org/example/Beta.java", null),
+      at("org/example/Beta.java", "lib/src/main/java/org/example/Beta.java"),
+      at("org/example/Beta.java", "app/src/main/java/org/example/Beta.java"),
+    );
+
+    // Each file row's first cell, which has no spaces.
+    assert.deepEqual(rowOrder(lines, /^\| (\S+) \| \d/), [
+      "[Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java)",
+      "[Beta.java](https://github.com/owner/repository/blob/abc123/lib/src/main/java/org/example/Beta.java)",
+      "org/example/Beta.java",
+      "[Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/zeta/Beta.java)",
+      "Acme/Zed.java",
     ]);
   });
 });

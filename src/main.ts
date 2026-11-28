@@ -20,6 +20,7 @@ import { bodyLimit, upsert } from "./comment.ts";
 import { readReports } from "./gather.ts";
 import { commentClient } from "./github.ts";
 import { linkTarget, parse, render, tally } from "./report.ts";
+import { listTrackedFiles, sourceLocator } from "./sources.ts";
 
 async function run(): Promise<void> {
   if (context.eventName !== "pull_request") {
@@ -30,13 +31,29 @@ async function run(): Promise<void> {
   const header = core.getInput("header", { required: true });
   const token = core.getInput("github-token", { required: true });
 
-  const reports = await readReports(
-    pattern,
-    process.env.GITHUB_WORKSPACE ?? process.cwd(),
-  );
+  const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
+  const reports = await readReports(pattern, root);
+  let tracked: string[] = [];
+  if (reports.length > 0) {
+    try {
+      tracked = await listTrackedFiles(root);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      core.warning(
+        `Could not list the repository's files with git, so no file is linked: ${message}`,
+      );
+    }
+  }
+  const locateFrom = sourceLocator(root, tracked);
   const files = reports.flatMap((report) =>
-    tally(report.module, parse(report.xml, report.path)),
+    tally(parse(report.xml, report.path), locateFrom(report.path)),
   );
+  const unfound = files.filter((file) => file.path === null).length;
+  if (unfound > 0) {
+    core.info(
+      `${unfound} source file(s) were not found in the repository, so their rows have no link.`,
+    );
+  }
   const { repositoryUrl, sha } = linkTarget(
     context.serverUrl,
     context.repo,

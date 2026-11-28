@@ -15,9 +15,9 @@ inputs:
     required: false
     default: pitest
   reports:
-    description: Glob for the mutations.xml reports, relative to the workspace. Each match starts with its module's directory.
+    description: Glob for the mutations.xml reports, relative to the workspace.
     required: false
-    default: "*/build/reports/pitest/mutations.xml"
+    default: "**/{build/reports/pitest,target/pit-reports}/mutations.xml"
 
 runs:
   using: node24

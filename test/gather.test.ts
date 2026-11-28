@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -40,7 +40,7 @@ describe("readReports", () => {
     await writeFile(join(directory, "mutations.xml"), xml);
   }
 
-  it("reads each report with its module and path, in path order", async () => {
+  it("reads each report with its path, in path order", async () => {
     await writeReport("cli-brand", "<second/>");
     await writeReport("architecture", "<first/>");
 
@@ -48,12 +48,10 @@ describe("readReports", () => {
 
     assert.deepEqual(reports, [
       {
-        module: "architecture",
         path: join("architecture", "build/reports/pitest/mutations.xml"),
         xml: "<first/>",
       },
       {
-        module: "cli-brand",
         path: join("cli-brand", "build/reports/pitest/mutations.xml"),
         xml: "<second/>",
       },
@@ -69,12 +67,46 @@ describe("readReports", () => {
     const reports = await readReports(PATTERN, root);
 
     assert.deepEqual(
-      reports.map((report) => report.module),
-      ["cli-brand"],
+      reports.map((report) => report.path),
+      [join("cli-brand", "build/reports/pitest/mutations.xml")],
     );
   });
 
   it("reads nothing when no module wrote a report", async () => {
     assert.deepEqual(await readReports(PATTERN, root), []);
+  });
+
+  it("reads a report through an absolute pattern", async () => {
+    await writeReport("app", "<mutations/>");
+    const path = join(root, "app/build/reports/pitest/mutations.xml");
+
+    const reports = await readReports(path, root);
+
+    assert.deepEqual(reports, [{ path, xml: "<mutations/>" }]);
+  });
+
+  it("finds root, nested Gradle, and Maven reports with the default pattern", async () => {
+    const action = await readFile(
+      new URL("../action.yml", import.meta.url),
+      "utf8",
+    );
+    const pattern = action.match(/^ {4}default: "(.+mutations\.xml)"$/m)?.[1];
+    assert.ok(pattern !== undefined, "no reports default in action.yml");
+    await writeReport("", "<root/>");
+    await writeReport("libs/core", "<nested/>");
+    const maven = join(root, "service/target/pit-reports");
+    await mkdir(maven, { recursive: true });
+    await writeFile(join(maven, "mutations.xml"), "<maven/>");
+
+    const reports = await readReports(pattern, root);
+
+    assert.deepEqual(
+      reports.map((report) => report.path),
+      [
+        join("build/reports/pitest/mutations.xml"),
+        join("libs/core/build/reports/pitest/mutations.xml"),
+        join("service/target/pit-reports/mutations.xml"),
+      ],
+    );
   });
 });
