@@ -28928,7 +28928,7 @@ function fraction(numerator, denominator) {
 }
 function header(first) {
   return `| ${first} | Mutation coverage | Test strength | |
-|---|---|---|---|`;
+|:---|:---|:---|:---:|`;
 }
 
 // src/main.ts

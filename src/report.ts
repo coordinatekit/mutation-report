@@ -180,5 +180,5 @@ function fraction(numerator: number, denominator: number): string {
 }
 
 function header(first: string): string {
-  return `| ${first} | Mutation coverage | Test strength | |\n|---|---|---|---|`;
+  return `| ${first} | Mutation coverage | Test strength | |\n|:---|:---|:---|:---:|`;
 }
