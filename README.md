@@ -68,4 +68,4 @@ npm test
 npm run build
 ```
 
-On a pull request, the `Build` workflow rebuilds `dist/` and commits any change to a branch in this repository. On a pull request from a fork, it fails if the committed bundle is out of date.
+On a pull request, and on each push to `main`, the `Build` workflow rebuilds `dist/` and fails if the committed bundle differs. To keep the bundle current locally, run `pre-commit install` once per clone. A hook then rebuilds `dist/` on each commit that changes the sources, `dist/`, or the package or TypeScript configuration.

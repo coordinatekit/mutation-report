@@ -1,8 +1,21 @@
 name: Build
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "test/**"
+      - "action.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "dist/**"
+      - ".github/workflows/build.yml"
+      - ".github/workflows/smoke.yml"
   pull_request:
     paths:
+      - "dist/**"
       - "src/**"
       - "test/**"
       - "action.yml"
@@ -13,25 +26,22 @@ on:
       - ".github/workflows/smoke.yml"
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
 
-# A newer push makes this run's bundle obsolete, and two runs must not push bundles onto one branch.
 concurrency:
-  group: build-${{ github.event.pull_request.number }}
+  group: build-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    outputs:
-      sha: ${{ steps.bundle.outputs.sha }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Set up Node.js 24
         uses: actions/setup-node@v7.1.0
@@ -67,24 +77,13 @@ jobs:
         run: npm run build
 
       # The action runs the committed bundle, so it has to match the sources.
-      - name: Commit bundle
-        id: bundle
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add dist/
-          if git diff --cached --quiet; then
-            echo "The bundle is current"
-          else
-            git commit -m "build: rebuild mutation-report action"
-            git push
-          fi
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
       - name: Check bundle
-        if: github.event.pull_request.head.repo.full_name != github.repository
-        run: git diff --exit-code dist/
+        run: |
+          if ! git diff --quiet dist/; then
+            echo "::error::dist/ is out of date. Run npm run build and commit the result."
+            git diff --stat dist/
+            exit 1
+          fi
 
   # A fork's token cannot comment, so the smoke test runs only on same-repo pull requests.
   smoke:
@@ -95,4 +94,4 @@ jobs:
       pull-requests: write
     uses: ./.github/workflows/smoke.yml
     with:
-      ref: ${{ needs.build.outputs.sha }}
+      ref: ${{ github.event.pull_request.head.sha }}
