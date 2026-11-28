@@ -4964,8 +4964,8 @@ var require_file = __commonJS({
     var { kState } = require_symbols2();
     var { webidl } = require_webidl();
     var FileLike = class _FileLike {
-      constructor(blobLike, fileName, options = {}) {
-        const n = fileName;
+      constructor(blobLike, fileName2, options = {}) {
+        const n = fileName2;
         const t = options.type;
         const d = options.lastModified ?? Date.now();
         this[kState] = {
@@ -28883,8 +28883,8 @@ function render(repositoryUrl, sha, files) {
     total.survived += file.survived;
     total.noCoverage += file.noCoverage;
   }
-  const rows = files.toSorted((first, second) => second.survived - first.survived).map((file) => {
-    const name = file.path.slice(file.path.lastIndexOf("/") + 1);
+  const rows = files.toSorted(byStrengthThenName).map((file) => {
+    const name = fileName(file.path);
     return `| [${name}](${repositoryUrl}/blob/${sha}/${file.path}) | ${cells(file)} |`;
   });
   return [
@@ -28895,11 +28895,30 @@ function render(repositoryUrl, sha, files) {
     ...rows
   ].join("\n");
 }
-function cells(counts) {
+function byStrengthThenName(first, second) {
+  const a = strength(first);
+  const b = strength(second);
+  if (a !== b) {
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return b - a;
+  }
+  return compare(fileName(first.path), fileName(second.path)) || compare(first.path, second.path);
+}
+function compare(first, second) {
+  return first < second ? -1 : first > second ? 1 : 0;
+}
+function fileName(path) {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+function strength(counts) {
   const covered = counts.killed + counts.survived;
-  const strength = covered === 0 ? null : counts.killed / covered;
-  const shown = strength === null ? "n/a" : `${(strength * 100).toFixed(1)}%`;
-  const mark = strength !== null && strength >= THRESHOLD ? "\u{1F34F}" : "\u{1F34E}";
+  return covered === 0 ? null : counts.killed / covered;
+}
+function cells(counts) {
+  const ratio = strength(counts);
+  const shown = ratio === null ? "n/a" : `${(ratio * 100).toFixed(1)}%`;
+  const mark = ratio !== null && ratio >= THRESHOLD ? "\u{1F34F}" : "\u{1F34E}";
   return `${counts.killed} | ${counts.survived} | ${counts.noCoverage} | ${shown} | ${mark}`;
 }
 function header(first) {
