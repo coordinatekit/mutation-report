@@ -151,11 +151,17 @@ export function linkTarget(
   return { repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`, sha };
 }
 
-/** Renders the overall and per-file tables, or returns `null` when there are no mutants. */
+/**
+ * Renders the overall and per-file tables, or returns `null` when there are no mutants. To fit within `maxLength`, it
+ * leaves out as few file rows as it can from the top of the table and adds a line between the two tables saying how
+ * many. It omits the file table if no row remains. The overall row counts every file. With every row left out, the
+ * result can still be longer than `maxLength`.
+ */
 export function render(
   repositoryUrl: string,
   sha: string,
   files: FileCounts[],
+  maxLength: number,
 ): string | null {
   if (files.length === 0) {
     return null;
@@ -170,13 +176,31 @@ export function render(
     const name = fileName(file.path);
     return `| [${name}](${repositoryUrl}/blob/${sha}/${file.path}) | ${cells(file)} |`;
   });
-  return [
-    header("Overall"),
-    `| All mutated classes | ${cells(total)} |`,
-    "",
-    header("File"),
-    ...rows,
-  ].join("\n");
+  const overall = `${header("Overall")}\n| All mutated classes | ${cells(total)} |`;
+  return fit(overall, rows, maxLength);
+}
+
+/** Puts the file table under `overall`, leaving rows off its top as `render` describes. */
+function fit(overall: string, rows: string[], maxLength: number): string {
+  // The length of the rows still kept, counting the newline before each one.
+  let rowsLength = rows.reduce((sum, row) => sum + row.length + 1, 0);
+  for (let dropped = 0; dropped < rows.length; dropped++) {
+    const above = dropped === 0 ? [overall] : [overall, omittedLine(dropped)];
+    const top = [...above, header("File")].join("\n\n");
+    if (top.length + rowsLength <= maxLength) {
+      return [top, ...rows.slice(dropped)].join("\n");
+    }
+    rowsLength -= rows[dropped].length + 1;
+  }
+  return `${overall}\n\n${omittedLine(rows.length)}`;
+}
+
+function omittedLine(count: number): string {
+  const subject =
+    count === 1
+      ? "One file with the highest test strength is"
+      : `${count} files with the highest test strength are`;
+  return `${subject} not shown, to keep the comment within GitHub's size limit.`;
 }
 
 function byStrengthThenName(first: FileCounts, second: FileCounts): number {

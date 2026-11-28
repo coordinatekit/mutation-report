@@ -16,7 +16,7 @@
 import * as core from "@actions/core";
 import { context, getOctokit } from "@actions/github";
 
-import { upsert } from "./comment.ts";
+import { bodyLimit, upsert } from "./comment.ts";
 import { readReports } from "./gather.ts";
 import { commentClient } from "./github.ts";
 import { linkTarget, parse, render, tally } from "./report.ts";
@@ -42,7 +42,7 @@ async function run(): Promise<void> {
     context.repo,
     context.payload.pull_request,
   );
-  const body = render(repositoryUrl, sha, files);
+  const body = render(repositoryUrl, sha, files, bodyLimit(header));
 
   const outcome = await upsert(
     commentClient(getOctokit(token), context.issue),

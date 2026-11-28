@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  bodyLimit,
   marker,
   upsert,
   type CommentClient,
@@ -73,6 +74,18 @@ describe("marker", () => {
   it("does not occur inside a longer header's marker", () => {
     assert.ok(!marker("pitest-nightly").includes(marker("pitest")));
   });
+});
+
+describe("bodyLimit", () => {
+  for (const header of ["pitest", "pitest-nightly"]) {
+    it(`fills a comment to GitHub's limit for the ${header} header`, async () => {
+      const client = new FakeClient();
+
+      await upsert(client, header, "x".repeat(bodyLimit(header)));
+
+      assert.equal(client.created[0].length, 65_536);
+    });
+  }
 });
 
 describe("upsert", () => {

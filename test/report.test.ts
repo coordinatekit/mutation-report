@@ -71,6 +71,7 @@ function renderLines(...files: FileCounts[]): string[] {
     "https://github.com/owner/repository",
     "abc123",
     files,
+    Infinity,
   );
   assert.ok(markdown !== null);
   return markdown.split("\n");
@@ -322,7 +323,7 @@ describe("linkTarget", () => {
 describe("render", () => {
   it("returns null when there are no mutants", () => {
     assert.equal(
-      render("https://github.com/owner/repository", "abc123", []),
+      render("https://github.com/owner/repository", "abc123", [], Infinity),
       null,
     );
   });
@@ -337,12 +338,17 @@ describe("render", () => {
   });
 
   it("renders the full tables for several files", () => {
-    const markdown = render("https://github.com/owner/repository", "abc123", [
-      file("Untested.java", 0, 0, 3),
-      file("Beta.java", 8, 2),
-      file("Low.java", 1, 1),
-      file("Alpha.java", 4, 1, 1),
-    ]);
+    const markdown = render(
+      "https://github.com/owner/repository",
+      "abc123",
+      [
+        file("Untested.java", 0, 0, 3),
+        file("Beta.java", 8, 2),
+        file("Low.java", 1, 1),
+        file("Alpha.java", 4, 1, 1),
+      ],
+      Infinity,
+    );
 
     assert.equal(
       markdown,
@@ -435,5 +441,115 @@ describe("render", () => {
       "alpha",
       "zeta",
     ]);
+  });
+});
+
+describe("render within a length limit", () => {
+  const OVERALL = [
+    "| Overall | Mutation coverage | Test strength | |",
+    "|:---|:---|:---|:---:|",
+    "| All mutated classes | 70.0% (14/20) | 82.4% (14/17) | 🍏 |",
+  ];
+  const FILE_HEADER = [
+    "| File | Mutation coverage | Test strength | |",
+    "|:---|:---|:---|:---:|",
+  ];
+  const HIGH =
+    "| [High.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/High.java) | 90.0% (9/10) | 90.0% (9/10) | 🍏 |";
+  const MIDDLE =
+    "| [Middle.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Middle.java) | 80.0% (4/5) | 80.0% (4/5) | 🍏 |";
+  const LOW =
+    "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% (1/2) | 50.0% (1/2) | 🍎 |";
+  const UNTESTED =
+    "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | n/a (0/0) | 🍎 |";
+  const TWO_OMITTED = [
+    ...OVERALL,
+    "",
+    "2 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+    "",
+    ...FILE_HEADER,
+    LOW,
+    UNTESTED,
+  ].join("\n");
+
+  function renderWithin(maxLength: number): string {
+    const markdown = render(
+      "https://github.com/owner/repository",
+      "abc123",
+      [
+        file("Low.java", 1, 1),
+        file("Untested.java", 0, 0, 3),
+        file("High.java", 9, 1),
+        file("Middle.java", 4, 1),
+      ],
+      maxLength,
+    );
+    assert.ok(markdown !== null);
+    return markdown;
+  }
+
+  it("keeps every row when the full output fits exactly", () => {
+    const expected = [
+      ...OVERALL,
+      "",
+      ...FILE_HEADER,
+      HIGH,
+      MIDDLE,
+      LOW,
+      UNTESTED,
+    ].join("\n");
+
+    assert.equal(renderWithin(expected.length), expected);
+  });
+
+  it("leaves rows off the top and says how many", () => {
+    assert.equal(renderWithin(TWO_OMITTED.length), TWO_OMITTED);
+  });
+
+  it("leaves off another row when one character over", () => {
+    const limit = TWO_OMITTED.length - 1;
+
+    const markdown = renderWithin(limit);
+
+    assert.deepEqual(rowOrder(markdown.split("\n")), ["Untested"]);
+    assert.ok(markdown.length <= limit);
+  });
+
+  it("words the line for a single omitted file", () => {
+    const expected = [
+      ...OVERALL,
+      "",
+      "One file with the highest test strength is not shown, to keep the comment within GitHub's size limit.",
+      "",
+      ...FILE_HEADER,
+      MIDDLE,
+      LOW,
+      UNTESTED,
+    ].join("\n");
+
+    assert.equal(renderWithin(expected.length), expected);
+  });
+
+  it("keeps a file with no covered mutants longest", () => {
+    const expected = [
+      ...OVERALL,
+      "",
+      "3 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+      "",
+      ...FILE_HEADER,
+      UNTESTED,
+    ].join("\n");
+
+    assert.equal(renderWithin(expected.length), expected);
+  });
+
+  it("leaves out the file table when no row fits", () => {
+    const expected = [
+      ...OVERALL,
+      "",
+      "4 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+    ].join("\n");
+
+    assert.equal(renderWithin(0), expected);
   });
 });

@@ -34,6 +34,9 @@ export interface CommentClient {
 
 export type Outcome = "created" | "updated" | "skipped";
 
+/** GitHub rejects a longer comment. */
+const MAX_LENGTH = 65_536;
+
 /**
  * The hidden marker that identifies the comment for `header`. The closing ` -->` follows the header directly, so one
  * header's marker never occurs inside another's, such as `pitest` inside `pitest-nightly`.
@@ -47,6 +50,15 @@ function heading(header: string): string {
   return header === "pitest"
     ? "## Mutation Testing"
     : `## Mutation Testing (${header})`;
+}
+
+function assemble(header: string, body: string): string {
+  return `${heading(header)}\n\n${body}\n${marker(header)}`;
+}
+
+/** The longest body that `upsert` can post for `header`. */
+export function bodyLimit(header: string): number {
+  return MAX_LENGTH - assemble(header, "").length;
 }
 
 /**
@@ -70,7 +82,10 @@ export async function upsert(
   if (previous === undefined && body === null) {
     return "skipped";
   }
-  const text = `${heading(header)}\n\n${body ?? "Nothing to report for the latest push."}\n${tag}`;
+  const text = assemble(
+    header,
+    body ?? "Nothing to report for the latest push.",
+  );
   if (previous === undefined) {
     await client.create(text);
     return "created";
