@@ -223,6 +223,31 @@ describe("render", () => {
     );
   });
 
+  it("renders the full tables for several files", () => {
+    const markdown = render("https://github.com/owner/repository", "abc123", [
+      file("Untested.java", 0, 0, 3),
+      file("Beta.java", 8, 2),
+      file("Low.java", 1, 1),
+      file("Alpha.java", 4, 1, 1),
+    ]);
+
+    assert.equal(
+      markdown,
+      [
+        "| Overall | Mutation coverage | Test strength | |",
+        "|:---|:---|:---|:---:|",
+        "| All changed classes | 61.9% (13/21) | 76.5% (13/17) | 🍎 |",
+        "",
+        "| File | Mutation coverage | Test strength | |",
+        "|:---|:---|:---|:---:|",
+        "| [Alpha.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Alpha.java) | 66.7% (4/6) | 80.0% (4/5) | 🍏 |",
+        "| [Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java) | 80.0% (8/10) | 80.0% (8/10) | 🍏 |",
+        "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% (1/2) | 50.0% (1/2) | 🍎 |",
+        "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | n/a (0/0) | 🍎 |",
+      ].join("\n"),
+    );
+  });
+
   it("links each file at the commit", () => {
     const lines = renderLines(file("A.java", 1, 0));
 
