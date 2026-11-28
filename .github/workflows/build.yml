@@ -16,6 +16,11 @@ permissions:
   contents: write
   pull-requests: write
 
+# A newer push makes this run's bundle obsolete, and two runs must not push bundles onto one branch.
+concurrency:
+  group: build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
