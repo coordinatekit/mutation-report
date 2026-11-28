@@ -121,12 +121,10 @@ export function render(
     total.survived += file.survived;
     total.noCoverage += file.noCoverage;
   }
-  const rows = files
-    .toSorted((first, second) => second.survived - first.survived)
-    .map((file) => {
-      const name = file.path.slice(file.path.lastIndexOf("/") + 1);
-      return `| [${name}](${repositoryUrl}/blob/${sha}/${file.path}) | ${cells(file)} |`;
-    });
+  const rows = files.toSorted(byStrengthThenName).map((file) => {
+    const name = fileName(file.path);
+    return `| [${name}](${repositoryUrl}/blob/${sha}/${file.path}) | ${cells(file)} |`;
+  });
   return [
     header("Overall"),
     `| All changed classes | ${cells(total)} |`,
@@ -136,11 +134,38 @@ export function render(
   ].join("\n");
 }
 
-function cells(counts: Counts): string {
+function byStrengthThenName(first: FileCounts, second: FileCounts): number {
+  const a = strength(first);
+  const b = strength(second);
+  if (a !== b) {
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return b - a;
+  }
+  return (
+    compare(fileName(first.path), fileName(second.path)) ||
+    compare(first.path, second.path)
+  );
+}
+
+function compare(first: string, second: string): number {
+  return first < second ? -1 : first > second ? 1 : 0;
+}
+
+function fileName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** Killed over killed plus survived, or `null` when no mutant was covered. */
+function strength(counts: Counts): number | null {
   const covered = counts.killed + counts.survived;
-  const strength = covered === 0 ? null : counts.killed / covered;
-  const shown = strength === null ? "n/a" : `${(strength * 100).toFixed(1)}%`;
-  const mark = strength !== null && strength >= THRESHOLD ? "🍏" : "🍎";
+  return covered === 0 ? null : counts.killed / covered;
+}
+
+function cells(counts: Counts): string {
+  const ratio = strength(counts);
+  const shown = ratio === null ? "n/a" : `${(ratio * 100).toFixed(1)}%`;
+  const mark = ratio !== null && ratio >= THRESHOLD ? "🍏" : "🍎";
   return `${counts.killed} | ${counts.survived} | ${counts.noCoverage} | ${shown} | ${mark}`;
 }
 

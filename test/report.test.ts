@@ -255,17 +255,44 @@ describe("render", () => {
     assert.match(row(lines, "[A.java]"), /\| 0 \| 0 \| 3 \| n\/a \| 🍎 \|$/);
   });
 
-  it("sorts files by survivors, most first, keeping the order of ties", () => {
+  it("sorts files by test strength, highest first, then by name", () => {
     const lines = renderLines(
-      file("Few.java", 0, 1),
-      file("TieFirst.java", 9, 2),
-      file("Most.java", 9, 5),
-      file("TieSecond.java", 0, 2),
+      file("Low.java", 1, 3),
+      file("Beta.java", 4, 1),
+      file("High.java", 9, 0),
+      file("Alpha.java", 8, 2),
     );
 
     assert.deepEqual(
       lines.flatMap((line) => line.match(/^\| \[(\w+)\.java\]/)?.[1] ?? []),
-      ["Most", "TieFirst", "TieSecond", "Few"],
+      ["High", "Alpha", "Beta", "Low"],
+    );
+  });
+
+  it("puts files with no covered mutants last, by name", () => {
+    const lines = renderLines(
+      file("Zero.java", 0, 1),
+      file("NoneB.java", 0, 0, 2),
+      file("NoneA.java", 0, 0, 1),
+    );
+
+    assert.deepEqual(
+      lines.flatMap((line) => line.match(/^\| \[(\w+)\.java\]/)?.[1] ?? []),
+      ["Zero", "NoneA", "NoneB"],
+    );
+  });
+
+  it("orders same-named files by their full path", () => {
+    const counts = { killed: 1, survived: 0, noCoverage: 0 };
+
+    const lines = renderLines(
+      { path: "app/src/main/java/org/zeta/Foo.java", ...counts },
+      { path: "app/src/main/java/org/alpha/Foo.java", ...counts },
+    );
+
+    assert.deepEqual(
+      lines.flatMap((line) => line.match(/org\/(\w+)\/Foo\.java\)/)?.[1] ?? []),
+      ["alpha", "zeta"],
     );
   });
 });

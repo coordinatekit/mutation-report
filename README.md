@@ -39,7 +39,7 @@ A report's module is the first segment of its path, so modules have to sit direc
 
 The action finds its comment by a hidden `<!-- mutation-report {header} -->` marker, among the comments its token's own account wrote. It passes over a minimized comment and creates a new one.
 
-The comment has an overall table and a table with one row per source file, which links to the file at the pull request's head commit. Files with the most survivors come first. Nested classes count toward their outer class's file.
+The comment has an overall table and a table with one row per source file, which links to the file at the pull request's head commit. Files with the highest test strength come first, and files with the same strength sort by name. Files whose strength is `n/a` come last. Nested classes count toward their outer class's file.
 
 | Column        | Meaning                                                                                                              |
 | ------------- | -------------------------------------------------------------------------------------------------------------------- |
