@@ -18,3 +18,12 @@ updates:
       - "area: build"
     commit-message:
       prefix: "build"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "area: build"
+    commit-message:
+      prefix: "build"

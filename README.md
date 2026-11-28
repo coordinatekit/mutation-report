@@ -1,0 +1,63 @@
+# Mutation Testing Report
+
+A GitHub Action that turns [PITest](https://pitest.org) `mutations.xml` reports into a pull request comment. It only reports. The calling workflow chooses the classes to mutate and runs PITest, with `XML` among its `outputFormats`.
+
+It runs only on `pull_request` events and fails on any other. A pull request from a fork gets a read-only token, so the action cannot comment on one, and the step fails if it has anything to post.
+
+## Usage
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+
+# After checkout and the PITest step:
+- name: Add mutation results to PR
+  uses: coordinatekit/mutation-report@v1
+```
+
+Run the step only after PITest succeeds. Do not add `if: always()`. A failed PITest run can leave no reports, and the comment would then say there is nothing to report.
+
+## Inputs
+
+| Input          | Default                                | Description                                                                                       |
+| -------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `reports`      | `*/build/reports/pitest/mutations.xml` | Glob for the reports, relative to the workspace. Each match starts with its module's directory.   |
+| `header`       | `pitest`                               | Names the comment. Two uses on one pull request need different headers to keep separate comments. |
+| `github-token` | `${{ github.token }}`                  | Token that posts the comment. It needs `pull-requests: write`.                                    |
+
+A report's module is the first segment of its path, so modules have to sit directly under the workspace. Source files are linked under `<module>/src/main/java`. A report with malformed XML fails the step.
+
+## The comment
+
+| Reports hold mutants | Comment exists | Result                                                          |
+| -------------------- | -------------- | --------------------------------------------------------------- |
+| Yes                  | No             | Creates the comment with the tables.                            |
+| Yes                  | Yes            | Updates the comment with the tables.                            |
+| No                   | Yes            | Updates the comment to "Nothing to report for the latest push." |
+| No                   | No             | Does nothing.                                                   |
+
+The action finds its comment by a hidden `<!-- mutation-report {header} -->` marker, among the comments its token's own account wrote. It passes over a minimized comment and creates a new one.
+
+The comment has an overall table and a table with one row per source file, which links to the file at the pull request's head commit. Files with the most survivors come first. Nested classes count toward their outer class's file.
+
+| Column        | Meaning                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Killed        | Mutants PITest marks as detected, which includes timeouts, memory errors, run errors, and non-viable mutants.        |
+| Survived      | Mutants that a test ran but did not detect, along with any other undetected status except `NO_COVERAGE`.             |
+| No coverage   | Mutants on lines that no test ran.                                                                                   |
+| Test strength | Killed divided by killed plus survived, so mutants without coverage do not count. It shows `n/a` when both are zero. |
+| (unnamed)     | 🍏 for a test strength of 80% or more, and 🍎 below that or for `n/a`.                                               |
+
+## Development
+
+The sources are TypeScript. Node 24 runs the tests directly by stripping the types, and `tsc` only checks them. GitHub runs the committed `dist/index.js`, which esbuild bundles from `src/`.
+
+```bash
+npm ci
+npm run typecheck
+npm test
+npm run build
+```
+
+On a pull request, the `Build` workflow rebuilds `dist/` and commits any change to a branch in this repository. On a pull request from a fork, it fails if the committed bundle is out of date.

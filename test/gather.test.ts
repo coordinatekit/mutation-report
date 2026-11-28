@@ -1,0 +1,72 @@
+/*
+ * Copyright 2025-present Andy Marek
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+
+import { readReports } from "../src/gather.ts";
+
+const PATTERN = "*/build/reports/pitest/mutations.xml";
+
+describe("readReports", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "mutation-report-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true });
+  });
+
+  async function writeReport(module: string, xml: string): Promise<void> {
+    const directory = join(root, module, "build/reports/pitest");
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, "mutations.xml"), xml);
+  }
+
+  it("reads each report with its module, in path order", async () => {
+    await writeReport("cli-brand", "<second/>");
+    await writeReport("architecture", "<first/>");
+
+    const reports = await readReports(PATTERN, root);
+
+    assert.deepEqual(reports, [
+      { module: "architecture", xml: "<first/>" },
+      { module: "cli-brand", xml: "<second/>" },
+    ]);
+  });
+
+  it("skips a module whose report is missing", async () => {
+    await writeReport("cli-brand", "<mutations/>");
+    await mkdir(join(root, "concordance/build/reports/pitest"), {
+      recursive: true,
+    });
+
+    const reports = await readReports(PATTERN, root);
+
+    assert.deepEqual(
+      reports.map((report) => report.module),
+      ["cli-brand"],
+    );
+  });
+
+  it("reads nothing when no module wrote a report", async () => {
+    assert.deepEqual(await readReports(PATTERN, root), []);
+  });
+});

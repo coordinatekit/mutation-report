@@ -1,0 +1,271 @@
+/*
+ * Copyright 2025-present Andy Marek
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  linkTarget,
+  parse,
+  render,
+  tally,
+  type FileCounts,
+  type Mutation,
+} from "../src/report.ts";
+
+/** Shaped like PITest's output, which quotes attributes with `'` and escapes `<init>`. */
+function mutationXml(status: string, detected: boolean): string {
+  return `<mutation detected='${detected}' status='${status}' numberOfTestsRun='1'>
+        <sourceFile>Banner.java</sourceFile>
+        <mutatedClass>org.example.Banner</mutatedClass>
+        <mutatedMethod>&lt;init&gt;</mutatedMethod>
+    </mutation>`;
+}
+
+function reportXml(...mutations: string[]): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<mutations partial="true">\n${mutations.join("\n")}\n</mutations>\n`;
+}
+
+function mutation(mutatedClass: string, sourceFile: string): Mutation {
+  return { mutatedClass, sourceFile, status: "KILLED", detected: true };
+}
+
+function file(
+  name: string,
+  killed: number,
+  survived: number,
+  noCoverage = 0,
+): FileCounts {
+  return {
+    path: `app/src/main/java/org/example/${name}`,
+    killed,
+    survived,
+    noCoverage,
+  };
+}
+
+function renderLines(...files: FileCounts[]): string[] {
+  const markdown = render(
+    "https://github.com/owner/repository",
+    "abc123",
+    files,
+  );
+  assert.ok(markdown !== null);
+  return markdown.split("\n");
+}
+
+function row(lines: string[], name: string): string {
+  const found = lines.find((line) => line.includes(name));
+  assert.ok(found !== undefined, `no row for ${name}`);
+  return found;
+}
+
+describe("parse", () => {
+  it("reads a report with one mutant", () => {
+    const mutations = parse(reportXml(mutationXml("SURVIVED", false)));
+
+    assert.deepEqual(mutations, [
+      {
+        mutatedClass: "org.example.Banner",
+        sourceFile: "Banner.java",
+        status: "SURVIVED",
+        detected: false,
+      },
+    ]);
+  });
+
+  it("reads no mutants from an empty report", () => {
+    assert.deepEqual(parse(reportXml()), []);
+    assert.deepEqual(parse('<mutations partial="true"/>'), []);
+  });
+
+  for (const [description, xml] of [
+    [
+      "cut off inside a mutant",
+      reportXml(mutationXml("KILLED", true)).slice(0, 120),
+    ],
+    [
+      "cut off between mutants",
+      reportXml(mutationXml("KILLED", true)).replace("</mutations>", ""),
+    ],
+    ["empty", ""],
+    ["not XML", "oops"],
+  ]) {
+    it(`throws on a report that is ${description}`, () => {
+      assert.throws(() => parse(xml));
+    });
+  }
+});
+
+describe("tally", () => {
+  it("counts every detected status as killed", () => {
+    const statuses = [
+      "KILLED",
+      "TIMED_OUT",
+      "MEMORY_ERROR",
+      "RUN_ERROR",
+      "NON_VIABLE",
+    ];
+
+    const [counts] = tally(
+      "app",
+      parse(reportXml(...statuses.map((status) => mutationXml(status, true)))),
+    );
+
+    assert.equal(counts.killed, statuses.length);
+    assert.equal(counts.survived, 0);
+    assert.equal(counts.noCoverage, 0);
+  });
+
+  it("counts undetected mutants as no coverage or survived", () => {
+    const xml = reportXml(
+      mutationXml("NO_COVERAGE", false),
+      mutationXml("NO_COVERAGE", false),
+      mutationXml("SURVIVED", false),
+    );
+
+    const [counts] = tally("app", parse(xml));
+
+    assert.equal(counts.killed, 0);
+    assert.equal(counts.survived, 1);
+    assert.equal(counts.noCoverage, 2);
+  });
+
+  it("attributes a nested class to its outer class's file", () => {
+    const files = tally("app", [
+      mutation("org.example.Banner", "Banner.java"),
+      mutation("org.example.Banner$Segment", "Banner.java"),
+      mutation("org.example.Banner$1", "Banner.java"),
+    ]);
+
+    assert.equal(files.length, 1);
+    assert.equal(files[0].path, "app/src/main/java/org/example/Banner.java");
+    assert.equal(files[0].killed, 3);
+  });
+
+  it("keeps same-named files in different packages apart", () => {
+    const files = tally("app", [
+      mutation("org.example.one.Plugin", "Plugin.java"),
+      mutation("org.example.two.Plugin", "Plugin.java"),
+    ]);
+
+    assert.deepEqual(
+      files.map((counts) => counts.path),
+      [
+        "app/src/main/java/org/example/one/Plugin.java",
+        "app/src/main/java/org/example/two/Plugin.java",
+      ],
+    );
+  });
+});
+
+describe("linkTarget", () => {
+  const REPO = { owner: "octo-org", repo: "widgets" };
+
+  it("links at the pull request's head commit", () => {
+    const target = linkTarget("https://github.com", REPO, {
+      head: { sha: "head123" },
+    });
+
+    assert.equal(target.sha, "head123");
+  });
+
+  it("builds the repository URL on the given server", () => {
+    const target = linkTarget("https://ghe.example.com", REPO, {
+      head: { sha: "head123" },
+    });
+
+    assert.equal(
+      target.repositoryUrl,
+      "https://ghe.example.com/octo-org/widgets",
+    );
+  });
+
+  for (const [description, pullRequest] of [
+    ["no pull request", undefined],
+    ["a pull request without a head", {}],
+    ["a head without a SHA", { head: {} }],
+  ] as const) {
+    it(`throws on ${description}`, () => {
+      assert.throws(() => linkTarget("https://github.com", REPO, pullRequest), {
+        message: "The pull_request event payload has no head SHA.",
+      });
+    });
+  }
+});
+
+describe("render", () => {
+  it("returns null when there are no mutants", () => {
+    assert.equal(
+      render("https://github.com/owner/repository", "abc123", []),
+      null,
+    );
+  });
+
+  it("totals every file in the overall row", () => {
+    const lines = renderLines(file("A.java", 3, 1, 2), file("B.java", 5, 1, 1));
+
+    assert.match(
+      row(lines, "All changed classes"),
+      /\| 8 \| 2 \| 3 \| 80\.0% \| 🍏 \|$/,
+    );
+  });
+
+  it("links each file at the commit", () => {
+    const lines = renderLines(file("A.java", 1, 0));
+
+    assert.ok(
+      row(lines, "[A.java]").includes(
+        "(https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/A.java)",
+      ),
+    );
+  });
+
+  it("passes a file at 80% and fails one just below", () => {
+    const lines = renderLines(
+      file("At.java", 4, 1),
+      file("Below.java", 799, 201),
+    );
+
+    assert.match(row(lines, "[At.java]"), /\| 80\.0% \| 🍏 \|$/);
+    assert.match(row(lines, "[Below.java]"), /\| 79\.9% \| 🍎 \|$/);
+  });
+
+  it("leaves mutants without coverage out of test strength", () => {
+    const lines = renderLines(file("A.java", 1, 0, 9));
+
+    assert.match(row(lines, "[A.java]"), /\| 100\.0% \| 🍏 \|$/);
+  });
+
+  it("shows n/a and fails a file with no covered mutants", () => {
+    const lines = renderLines(file("A.java", 0, 0, 3));
+
+    assert.match(row(lines, "[A.java]"), /\| 0 \| 0 \| 3 \| n\/a \| 🍎 \|$/);
+  });
+
+  it("sorts files by survivors, most first, keeping the order of ties", () => {
+    const lines = renderLines(
+      file("Few.java", 0, 1),
+      file("TieFirst.java", 9, 2),
+      file("Most.java", 9, 5),
+      file("TieSecond.java", 0, 2),
+    );
+
+    assert.deepEqual(
+      lines.flatMap((line) => line.match(/^\| \[(\w+)\.java\]/)?.[1] ?? []),
+      ["Most", "TieFirst", "TieSecond", "Few"],
+    );
+  });
+});

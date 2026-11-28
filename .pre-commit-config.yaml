@@ -8,9 +8,11 @@ repos:
       - id: detect-private-key
       - id: mixed-line-ending
       - id: trailing-whitespace
+        exclude: ^dist/
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: 0.39.0
     hooks:
+      - id: check-github-actions
       - id: check-github-workflows
       - id: check-jsonschema
         name: Validate issue form templates

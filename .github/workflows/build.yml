@@ -1,0 +1,76 @@
+name: Build
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "test/**"
+      - "action.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - ".github/workflows/build.yml"
+      - ".github/workflows/smoke.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.bundle.outputs.sha }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.head_ref || '' }}
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # The action runs the committed bundle, so it has to match the sources.
+      - name: Commit bundle
+        id: bundle
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add dist/
+          if git diff --cached --quiet; then
+            echo "The bundle is current"
+          else
+            git commit -m "build: rebuild mutation-report action"
+            git push
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Check bundle
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: git diff --exit-code dist/
+
+  # A fork's token cannot comment, so the smoke test runs only on same-repo pull requests.
+  smoke:
+    needs: build
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/smoke.yml
+    with:
+      ref: ${{ needs.build.outputs.sha }}
