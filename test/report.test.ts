@@ -40,6 +40,16 @@ function reportXml(...mutations: string[]): string {
 
 const PATH = "app/build/reports/pitest/mutations.xml";
 
+const LEGEND = `<details>
+<summary>About these numbers</summary>
+
+- **Mutation coverage**: the share of all mutants that the tests killed.
+- **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
+- 🍏 means a test strength of 80% or more. 🍎 means less than 80%, or no mutant was reached.
+- Killed mutants include those that timed out or caused an error, as PITest counts them.
+
+</details>`;
+
 /** A report with one complete mutant, with `search` in it replaced. */
 function alteredXml(search: string | RegExp, replacement: string): string {
   const complete = mutationXml("KILLED", true);
@@ -407,6 +417,8 @@ describe("render", () => {
         "| [Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java) | 80.0% (8/10) | 80.0% (8/10) | 🍏 |",
         "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% (1/2) | 50.0% (1/2) | 🍎 |",
         "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | n/a (0/0) | 🍎 |",
+        "",
+        LEGEND,
       ].join("\n"),
     );
   });
@@ -592,6 +604,8 @@ describe("render within a length limit", () => {
     ...FILE_HEADER,
     LOW,
     UNTESTED,
+    "",
+    LEGEND,
   ].join("\n");
 
   function renderWithin(maxLength: number): string {
@@ -619,6 +633,8 @@ describe("render within a length limit", () => {
       MIDDLE,
       LOW,
       UNTESTED,
+      "",
+      LEGEND,
     ].join("\n");
 
     assert.equal(renderWithin(expected.length), expected);
@@ -647,6 +663,8 @@ describe("render within a length limit", () => {
       MIDDLE,
       LOW,
       UNTESTED,
+      "",
+      LEGEND,
     ].join("\n");
 
     assert.equal(renderWithin(expected.length), expected);
@@ -660,6 +678,8 @@ describe("render within a length limit", () => {
       "",
       ...FILE_HEADER,
       UNTESTED,
+      "",
+      LEGEND,
     ].join("\n");
 
     assert.equal(renderWithin(expected.length), expected);
@@ -670,6 +690,8 @@ describe("render within a length limit", () => {
       ...OVERALL,
       "",
       "4 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+      "",
+      LEGEND,
     ].join("\n");
 
     assert.equal(renderWithin(0), expected);

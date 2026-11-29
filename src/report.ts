@@ -48,6 +48,17 @@ export type Locate = (source: string) => string | null;
 /** The lowest test strength that is marked as passing. */
 const THRESHOLD = 0.8;
 
+/** The collapsed explanation below the tables. GitHub needs its blank lines to render the list as Markdown. */
+const LEGEND = `<details>
+<summary>About these numbers</summary>
+
+- **Mutation coverage**: the share of all mutants that the tests killed.
+- **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
+- 🍏 means a test strength of ${THRESHOLD * 100}% or more. 🍎 means less than ${THRESHOLD * 100}%, or no mutant was reached.
+- Killed mutants include those that timed out or caused an error, as PITest counts them.
+
+</details>`;
+
 const parser = new XMLParser({
   ignoreAttributes: false,
   isArray: (name) => name === "mutation",
@@ -157,8 +168,7 @@ export function linkTarget(
   serverUrl: string,
   repo: { owner: string; repo: string },
   pullRequest:
-    | { head?: { sha?: string }; [field: string]: unknown }
-    | undefined,
+    { head?: { sha?: string }; [field: string]: unknown } | undefined,
 ): { repositoryUrl: string; sha: string } {
   const sha = pullRequest?.head?.sha;
   if (sha === undefined) {
@@ -171,8 +181,9 @@ export function linkTarget(
  * Renders the overall and per-file tables, or returns `null` when there are no mutants. A file with a path links its
  * name to the file, and a file without one shows its `source` as plain text. To fit within `maxLength`, it
  * leaves out as few file rows as it can from the top of the table and adds a line between the two tables saying how
- * many. It omits the file table if no row remains. The overall row counts every file. With every row left out, the
- * result can still be longer than `maxLength`.
+ * many. It omits the file table if no row remains. The overall row counts every file. The output ends with a collapsed
+ * legend, which is never left out and counts toward the length check. With every row left out, the result can still be
+ * longer than `maxLength`.
  */
 export function render(
   repositoryUrl: string,
@@ -202,17 +213,18 @@ export function render(
 
 /** Puts the file table under `overall`, leaving rows off its top as `render` describes. */
 function fit(overall: string, rows: string[], maxLength: number): string {
+  const tail = `\n\n${LEGEND}`;
   // The length of the rows still kept, counting the newline before each one.
   let rowsLength = rows.reduce((sum, row) => sum + row.length + 1, 0);
   for (let dropped = 0; dropped < rows.length; dropped++) {
     const above = dropped === 0 ? [overall] : [overall, omittedLine(dropped)];
     const top = [...above, tableHeader("File")].join("\n\n");
-    if (top.length + rowsLength <= maxLength) {
-      return [top, ...rows.slice(dropped)].join("\n");
+    if (top.length + rowsLength + tail.length <= maxLength) {
+      return [top, ...rows.slice(dropped)].join("\n") + tail;
     }
     rowsLength -= rows[dropped].length + 1;
   }
-  return `${overall}\n\n${omittedLine(rows.length)}`;
+  return `${overall}\n\n${omittedLine(rows.length)}${tail}`;
 }
 
 function omittedLine(count: number): string {

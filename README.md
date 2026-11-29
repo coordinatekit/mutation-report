@@ -45,9 +45,9 @@ The action finds its comment by a hidden `<!-- mutation-report {header} -->` mar
 
 The comment's heading is "Mutation Testing" when `header` is `pitest`. Any other value follows in parentheses, so `nightly` gives "Mutation Testing (nightly)".
 
-The comment has an overall table and a table with one row per source file. A row links the file's name to the file at the pull request's head commit when the file was found. Files with the highest test strength come first, and files with the same strength sort by name, then by package path. Files whose strength is `n/a` come last. Nested classes count toward their outer class's file.
+The comment has an overall table and a table with one row per source file. A collapsed legend below the tables explains the two ratio columns and the 🍏 or 🍎 mark. A row links the file's name to the file at the pull request's head commit when the file was found. Files with the highest test strength come first, and files with the same strength sort by name, then by package path. Files whose strength is `n/a` come last. Nested classes count toward their outer class's file.
 
-GitHub limits a comment to 65,536 characters. When the comment would be longer, the file table leaves out as few rows as it can from the top, so files with the highest test strength go first and files whose strength is `n/a` go last. A line above the file table says how many files are missing. The file table is left out if no row fits. The overall table still counts every file.
+GitHub limits a comment to 65,536 characters. When the comment would be longer, the file table leaves out as few rows as it can from the top, so files with the highest test strength go first and files whose strength is `n/a` go last. A line above the file table says how many files are missing. The file table is left out if no row fits. The overall table still counts every file, and the legend is always kept.
 
 Each mutant is killed, survived, or without coverage. A killed mutant is one PITest marks as detected, which includes timeouts, memory errors, run errors, and non-viable mutants. A mutant without coverage has status `NO_COVERAGE`, meaning no test ran its line. Every other undetected mutant survived. Both ratio columns show a percentage and the counts behind it, as in `83.3% (5/6)`.
 

@@ -28852,6 +28852,15 @@ var XMLParser = class {
 
 // src/report.ts
 var THRESHOLD = 0.8;
+var LEGEND = `<details>
+<summary>About these numbers</summary>
+
+- **Mutation coverage**: the share of all mutants that the tests killed.
+- **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
+- \u{1F34F} means a test strength of ${THRESHOLD * 100}% or more. \u{1F34E} means less than ${THRESHOLD * 100}%, or no mutant was reached.
+- Killed mutants include those that timed out or caused an error, as PITest counts them.
+
+</details>`;
 var parser = new XMLParser({
   ignoreAttributes: false,
   isArray: (name) => name === "mutation",
@@ -28951,18 +28960,21 @@ function render(repositoryUrl, sha, files, maxLength) {
   return fit(overall, rows, maxLength);
 }
 function fit(overall, rows, maxLength) {
+  const tail = `
+
+${LEGEND}`;
   let rowsLength = rows.reduce((sum, row) => sum + row.length + 1, 0);
   for (let dropped = 0; dropped < rows.length; dropped++) {
     const above = dropped === 0 ? [overall] : [overall, omittedLine(dropped)];
     const top = [...above, tableHeader("File")].join("\n\n");
-    if (top.length + rowsLength <= maxLength) {
-      return [top, ...rows.slice(dropped)].join("\n");
+    if (top.length + rowsLength + tail.length <= maxLength) {
+      return [top, ...rows.slice(dropped)].join("\n") + tail;
     }
     rowsLength -= rows[dropped].length + 1;
   }
   return `${overall}
 
-${omittedLine(rows.length)}`;
+${omittedLine(rows.length)}${tail}`;
 }
 function omittedLine(count) {
   const subject = count === 1 ? "One file with the highest test strength is" : `${count} files with the highest test strength are`;
