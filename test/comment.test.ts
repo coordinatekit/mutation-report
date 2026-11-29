@@ -32,7 +32,7 @@ class FakeClient implements CommentClient {
   readonly updated: { id: number; body: string }[] = [];
   private readonly comments: PullRequestComment[];
   private readonly login: string;
-  private readonly writeError: Error | undefined;
+  private readonly writeError: unknown;
 
   constructor({
     comments = [],
@@ -41,7 +41,7 @@ class FakeClient implements CommentClient {
   }: {
     comments?: PullRequestComment[];
     login?: string;
-    writeError?: Error;
+    writeError?: unknown;
   } = {}) {
     this.comments = comments;
     this.login = login;
@@ -174,6 +174,16 @@ describe("upsert", () => {
       });
     });
   }
+
+  it("explains a failure that is not an Error", async () => {
+    const cause = "Resource not accessible by integration";
+    const client = new FakeClient({ writeError: cause });
+
+    await assert.rejects(upsert(client, "pitest", "tables"), {
+      message: `Failed to create the "pitest" comment: Resource not accessible by integration. Check that the token has pull-requests: write; a fork pull request's token is read-only.`,
+      cause,
+    });
+  });
 
   it("updates the existing comment to say there is nothing to report", async () => {
     const client = new FakeClient({ comments: [comment(7)] });
