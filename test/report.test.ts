@@ -58,7 +58,8 @@ const COMPARISON_LEGEND = `<details>
 - **Mutation coverage**: the share of all mutants that the tests killed.
 - **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
 - \`80.0% → 90.0%\` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.
-- **Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ no change. \`new\` means the file is not in the reference, and \`n/a\` means one side had no mutant reached by a test.
+- **Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ a change that rounds to 0.0. \`new\` means the file is not in the reference, and \`n/a\` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).
+- The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.
 - Killed mutants include those that timed out or caused an error, as PITest counts them.
 
 </details>`;

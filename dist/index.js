@@ -28956,7 +28956,8 @@ var COMPARISON = {
     COVERAGE_LINE,
     STRENGTH_LINE,
     "`80.0% \u2192 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
-    "**Change**: the difference in percentage points, rounded to one decimal place. \u2B06\uFE0F is an improvement, \u2B07\uFE0F a decline, and \u2796 no change. `new` means the file is not in the reference, and `n/a` means one side had no mutant reached by a test.",
+    "**Change**: the difference in percentage points, rounded to one decimal place. \u2B06\uFE0F is an improvement, \u2B07\uFE0F a decline, and \u2796 a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
+    "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
     KILLED_LINE
   ]
 };

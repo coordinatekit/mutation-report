@@ -21,7 +21,7 @@ inputs:
   reference-reports:
     description: >-
       Glob for mutations.xml reports to compare against, such as the base branch's, relative to the workspace or
-      absolute. Each file in reports is compared with the same file here. Empty means no comparison.
+      absolute. Source files are compared by package path and name, across all reports. Empty means no comparison.
     required: false
 
 runs:

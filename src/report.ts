@@ -118,7 +118,8 @@ const COMPARISON: Layout = {
     COVERAGE_LINE,
     STRENGTH_LINE,
     "`80.0% → 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
-    "**Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ no change. `new` means the file is not in the reference, and `n/a` means one side had no mutant reached by a test.",
+    "**Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
+    "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
     KILLED_LINE,
   ],
 };
@@ -254,7 +255,7 @@ export function emptyReferenceNote(pattern: string): string {
  * compare the files with it, joined as `compareTo` describes. With an `empty` one, there is no comparison, and a line
  * under the overall table says why.
  *
- * <p>To fit within `maxLength`, it leaves out as few file rows as it can from the top of the table and adds a line
+ * To fit within `maxLength`, it leaves out as few file rows as it can from the top of the table and adds a line
  * between the two tables saying how many. It omits the file table if no row remains. The overall row counts every file
  * in `files`. The output ends with a collapsed legend. The legend and the line about the reference are never left out
  * and count toward the length check. With every row left out, the result can still be longer than `maxLength`.
