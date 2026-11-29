@@ -193,7 +193,7 @@ export function render(
     const shown =
       file.path === null
         ? file.source
-        : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${file.path})`;
+        : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${encodePath(file.path)})`;
     return `| ${shown} | ${cells(file)} |`;
   });
   const overall = `${tableHeader("Overall")}\n| All mutated classes | ${cells(total)} |`;
@@ -250,6 +250,16 @@ function compare(first: string, second: string): number {
   return first < second ? -1 : first > second ? 1 : 0;
 }
 
+/** Percent-encodes each segment of a path for a Markdown link destination, including `(` and `)`. */
+function encodePath(path: string): string {
+  return path
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/")
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29");
+}
+
 function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
@@ -268,12 +278,15 @@ function cells(counts: Counts): string {
   return `${coverage} | ${fraction(counts.killed, covered)} | ${mark}`;
 }
 
-/** A percentage followed by its fraction, such as `83.3% (5/6)`, or `n/a (0/0)` when the denominator is zero. */
+/**
+ * A percentage, rounded down to one decimal place, followed by its fraction, such as `83.3% (5/6)`, or `n/a (0/0)` when
+ * the denominator is zero.
+ */
 function fraction(numerator: number, denominator: number): string {
   const shown =
     denominator === 0
       ? "n/a"
-      : `${((numerator / denominator) * 100).toFixed(1)}%`;
+      : `${(Math.floor((numerator * 1000) / denominator) / 10).toFixed(1)}%`;
   return `${shown} (${numerator}/${denominator})`;
 }
 

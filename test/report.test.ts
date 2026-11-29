@@ -399,11 +399,11 @@ describe("render", () => {
       [
         "| Overall | Mutation coverage | Test strength | |",
         "|:---|:---|:---|:---:|",
-        "| All mutated classes | 61.9% (13/21) | 76.5% (13/17) | 🍎 |",
+        "| All mutated classes | 61.9% (13/21) | 76.4% (13/17) | 🍎 |",
         "",
         "| File | Mutation coverage | Test strength | |",
         "|:---|:---|:---|:---:|",
-        "| [Alpha.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Alpha.java) | 66.7% (4/6) | 80.0% (4/5) | 🍏 |",
+        "| [Alpha.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Alpha.java) | 66.6% (4/6) | 80.0% (4/5) | 🍏 |",
         "| [Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java) | 80.0% (8/10) | 80.0% (8/10) | 🍏 |",
         "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% (1/2) | 50.0% (1/2) | 🍎 |",
         "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | n/a (0/0) | 🍎 |",
@@ -421,6 +421,22 @@ describe("render", () => {
     );
   });
 
+  it("percent-encodes each segment of a linked path", () => {
+    const lines = renderLines({
+      source: "org/example/A.java",
+      path: "my module/#1?/(a)/b)/org/example/A.java",
+      killed: 1,
+      survived: 0,
+      noCoverage: 0,
+    });
+
+    assert.ok(
+      row(lines, "[A.java]").includes(
+        "(https://github.com/owner/repository/blob/abc123/my%20module/%231%3F/%28a%29/b%29/org/example/A.java)",
+      ),
+    );
+  });
+
   it("passes a file at 80% and fails one just below", () => {
     const lines = renderLines(
       file("At.java", 4, 1),
@@ -432,6 +448,19 @@ describe("render", () => {
       row(lines, "[Below.java]"),
       /\| 79\.9% \(799\/1000\) \| 🍎 \|$/,
     );
+  });
+
+  it("rounds a strength just under 80% down, so it never shows as passing", () => {
+    const lines = renderLines(file("A.java", 7999, 2001));
+
+    assert.match(row(lines, "[A.java]"), /\| 79\.9% \(7999\/10000\) \| 🍎 \|$/);
+  });
+
+  it("keeps a percentage that is exact at one decimal place", () => {
+    // (11 / 1000) * 1000 is exact, but (11 / 1000) * 100 * 10 falls just under 11.
+    const lines = renderLines(file("A.java", 11, 989));
+
+    assert.match(row(lines, "[A.java]"), /\| 1\.1% \(11\/1000\) \| 🍎 \|$/);
   });
 
   it("leaves mutants without coverage out of test strength", () => {
@@ -541,7 +570,7 @@ describe("render within a length limit", () => {
   const OVERALL = [
     "| Overall | Mutation coverage | Test strength | |",
     "|:---|:---|:---|:---:|",
-    "| All mutated classes | 70.0% (14/20) | 82.4% (14/17) | 🍏 |",
+    "| All mutated classes | 70.0% (14/20) | 82.3% (14/17) | 🍏 |",
   ];
   const FILE_HEADER = [
     "| File | Mutation coverage | Test strength | |",

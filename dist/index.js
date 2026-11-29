@@ -28934,7 +28934,7 @@ function render(repositoryUrl, sha, files, maxLength) {
     total.noCoverage += file.noCoverage;
   }
   const rows = files.toSorted(byStrengthThenName).map((file) => {
-    const shown = file.path === null ? file.source : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${file.path})`;
+    const shown = file.path === null ? file.source : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${encodePath(file.path)})`;
     return `| ${shown} | ${cells(file)} |`;
   });
   const overall = `${tableHeader("Overall")}
@@ -28978,6 +28978,9 @@ function comparePaths(first, second) {
 function compare(first, second) {
   return first < second ? -1 : first > second ? 1 : 0;
 }
+function encodePath(path) {
+  return path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
+}
 function fileName(path) {
   return path.slice(path.lastIndexOf("/") + 1);
 }
@@ -28993,7 +28996,7 @@ function cells(counts) {
   return `${coverage} | ${fraction(counts.killed, covered)} | ${mark}`;
 }
 function fraction(numerator, denominator) {
-  const shown = denominator === 0 ? "n/a" : `${(numerator / denominator * 100).toFixed(1)}%`;
+  const shown = denominator === 0 ? "n/a" : `${(Math.floor(numerator * 1e3 / denominator) / 10).toFixed(1)}%`;
   return `${shown} (${numerator}/${denominator})`;
 }
 function tableHeader(first) {
