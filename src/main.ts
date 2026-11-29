@@ -17,9 +17,16 @@ import * as core from "@actions/core";
 import { context, getOctokit } from "@actions/github";
 
 import { bodyLimit, upsert } from "./comment.ts";
-import { readReports } from "./gather.ts";
+import { overlapMessage, overlappingReports, readReports } from "./gather.ts";
 import { commentClient } from "./github.ts";
-import { linkTarget, parse, render, tally } from "./report.ts";
+import {
+  emptyReferenceNote,
+  linkTarget,
+  parse,
+  render,
+  tally,
+  type Reference,
+} from "./report.ts";
 import { listTrackedFiles, sourceLocator } from "./sources.ts";
 
 async function run(): Promise<void> {
@@ -28,11 +35,18 @@ async function run(): Promise<void> {
     return;
   }
   const pattern = core.getInput("reports", { required: true });
+  const referencePattern = core.getInput("reference-reports");
   const header = core.getInput("header", { required: true });
   const token = core.getInput("github-token", { required: true });
 
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
   const reports = await readReports(pattern, root);
+  const referenceReports =
+    referencePattern === "" ? [] : await readReports(referencePattern, root);
+  const overlap = overlappingReports(reports, referenceReports, root);
+  if (overlap.length > 0) {
+    throw new Error(overlapMessage(overlap));
+  }
   let tracked: string[] = [];
   if (reports.length > 0) {
     try {
@@ -54,19 +68,34 @@ async function run(): Promise<void> {
       `${unfound} source file(s) were not found in the repository, so their rows have no link.`,
     );
   }
+  let read = `${reports.length} report(s)`;
+  let reference: Reference = { kind: "none" };
+  if (referencePattern !== "") {
+    read += ` and ${referenceReports.length} reference report(s)`;
+    // Reference files are never linked.
+    const referenceFiles = referenceReports.flatMap((report) =>
+      tally(parse(report.xml, report.path), () => null),
+    );
+    if (referenceFiles.length === 0) {
+      core.warning(emptyReferenceNote(referencePattern));
+      reference = { kind: "empty", pattern: referencePattern };
+    } else {
+      reference = { kind: "files", files: referenceFiles };
+    }
+  }
   const { repositoryUrl, sha } = linkTarget(
     context.serverUrl,
     context.repo,
     context.payload.pull_request,
   );
-  const body = render(repositoryUrl, sha, files, bodyLimit(header));
+  const body = render(repositoryUrl, sha, files, reference, bodyLimit(header));
 
   const outcome = await upsert(
     commentClient(getOctokit(token), context.issue),
     header,
     body,
   );
-  core.info(`Read ${reports.length} report(s); comment ${outcome}.`);
+  core.info(`Read ${read}; comment ${outcome}.`);
 }
 
 try {

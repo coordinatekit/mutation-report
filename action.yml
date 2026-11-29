@@ -18,6 +18,11 @@ inputs:
     description: Glob for the mutations.xml reports, relative to the workspace.
     required: false
     default: "**/{build/reports/pitest,target/pit-reports}/mutations.xml"
+  reference-reports:
+    description: >-
+      Glob for mutations.xml reports to compare against, such as the base branch's, relative to the workspace or
+      absolute. Source files are compared by package path and name, across all reports. Empty means no comparison.
+    required: false
 
 runs:
   using: node24

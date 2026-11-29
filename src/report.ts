@@ -15,6 +15,18 @@
  */
 import { XMLParser } from "fast-xml-parser";
 
+import {
+  change,
+  compareTo,
+  coverage,
+  overall,
+  plainRows,
+  strength,
+  type FileRow,
+  type Ratio,
+  type Row,
+} from "./compare.ts";
+
 /** One mutant from a PITest `mutations.xml` report. */
 export interface Mutation {
   mutatedClass: string;
@@ -45,19 +57,80 @@ export interface FileCounts extends Counts {
  */
 export type Locate = (source: string) => string | null;
 
+/** What `render` compares the files with. It is `empty` when the reports matching `pattern` hold no mutants. */
+export type Reference =
+  | { kind: "none" }
+  | { kind: "empty"; pattern: string }
+  | { kind: "files"; files: FileCounts[] };
+
 /** The lowest test strength that is marked as passing. */
 const THRESHOLD = 0.8;
 
-/** The collapsed explanation below the tables. GitHub needs its blank lines to render the list as Markdown. */
-const LEGEND = `<details>
-<summary>About these numbers</summary>
+/** The legend lines that hold for every layout. */
+const COVERAGE_LINE =
+  "**Mutation coverage**: the share of all mutants that the tests killed.";
+const STRENGTH_LINE =
+  "**Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.";
+const KILLED_LINE =
+  "Killed mutants include those that timed out or caused an error, as PITest counts them.";
 
-- **Mutation coverage**: the share of all mutants that the tests killed.
-- **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
-- 🍏 means a test strength of ${THRESHOLD * 100}% or more. 🍎 means less than ${THRESHOLD * 100}%, or no mutant was reached.
-- Killed mutants include those that timed out or caused an error, as PITest counts them.
+/** A table column to the right of the first, which names what each row describes. */
+interface Column {
+  header: string;
+  align: "left" | "right" | "center";
+  cell: (row: Row) => string;
+}
 
-</details>`;
+/**
+ * Builds a Column. Pass `cell` through here instead of writing an object literal: coverage names an arrow assigned to a
+ * property after that property, and lcov rejects two functions with the same name in one file.
+ */
+function column(
+  header: string,
+  align: Column["align"],
+  cell: Column["cell"],
+): Column {
+  return { header, align, cell };
+}
+
+/** What both tables show, and the bullet lines of the legend that explains it. */
+interface Layout {
+  columns: Column[];
+  legend: string[];
+}
+
+const PLAIN: Layout = {
+  columns: [
+    column("Mutation coverage", "left", (row) =>
+      fraction(coverage(row.current)),
+    ),
+    column("Test strength", "left", (row) => fraction(strength(row.current))),
+    column("", "center", (row) => mark(strength(row.current))),
+  ],
+  legend: [
+    COVERAGE_LINE,
+    STRENGTH_LINE,
+    `🍏 means a test strength of ${THRESHOLD * 100}% or more. 🍎 means less than ${THRESHOLD * 100}%, or no mutant was reached.`,
+    KILLED_LINE,
+  ],
+};
+
+const COMPARISON: Layout = {
+  columns: [
+    ...comparisonColumns("Mutation coverage", coverage),
+    ...comparisonColumns("Test strength", strength),
+  ],
+  legend: [
+    COVERAGE_LINE,
+    STRENGTH_LINE,
+    "`80.0% → 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
+    "**Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
+    "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
+    KILLED_LINE,
+  ],
+};
+
+const ALIGNMENT = { left: ":---", right: "---:", center: ":---:" };
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -177,54 +250,79 @@ export function linkTarget(
   return { repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`, sha };
 }
 
+/** Why there is no comparison when the reference reports matching `pattern` hold no mutants. */
+export function emptyReferenceNote(pattern: string): string {
+  return `No mutants were found in the reference reports matching \`${pattern}\`, so there is no comparison.`;
+}
+
 /**
  * Renders the overall and per-file tables, or returns `null` when there are no mutants. A file with a path links its
- * name to the file, and a file without one shows its `source` as plain text. To fit within `maxLength`, it
- * leaves out as few file rows as it can from the top of the table and adds a line between the two tables saying how
- * many. It omits the file table if no row remains. The overall row counts every file. The output ends with a collapsed
- * legend, which is never left out and counts toward the length check. With every row left out, the result can still be
- * longer than `maxLength`.
+ * name to the file, and a file without one shows its `source` as plain text. With a `files` reference, both tables
+ * compare the files with it, joined as `compareTo` describes. With an `empty` one, there is no comparison, and a line
+ * under the overall table says why.
+ *
+ * To fit within `maxLength`, it leaves out as few file rows as it can from the top of the table and adds a line
+ * between the two tables saying how many. It omits the file table if no row remains. The overall row counts every file
+ * in `files`. The output ends with a collapsed legend. The legend and the line about the reference are never left out
+ * and count toward the length check. With every row left out, the result can still be longer than `maxLength`.
  */
 export function render(
   repositoryUrl: string,
   sha: string,
   files: FileCounts[],
+  reference: Reference,
   maxLength: number,
 ): string | null {
   if (files.length === 0) {
     return null;
   }
-  const total: Counts = { killed: 0, survived: 0, noCoverage: 0 };
-  for (const file of files) {
-    total.killed += file.killed;
-    total.survived += file.survived;
-    total.noCoverage += file.noCoverage;
-  }
-  const rows = files.toSorted(byStrengthThenName).map((file) => {
-    const shown =
-      file.path === null
-        ? file.source
-        : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${encodePath(file.path)})`;
-    return `| ${shown} | ${cells(file)} |`;
-  });
-  const overall = `${tableHeader("Overall")}\n| All mutated classes | ${cells(total)} |`;
-  return fit(overall, rows, maxLength);
+  const compared = reference.kind === "files";
+  const layout = compared ? COMPARISON : PLAIN;
+  const fileRows = compared
+    ? compareTo(files, reference.files)
+    : plainRows(files);
+  const link = (path: string) =>
+    `${repositoryUrl}/blob/${sha}/${encodePath(path)}`;
+  const summary = [
+    tableHeader("Overall", layout.columns),
+    tableRow(overall(fileRows, compared), layout.columns, link),
+  ].join("\n");
+  const rows = fileRows
+    .toSorted(byStrengthThenName)
+    .map((row) => tableRow(row, layout.columns, link));
+  const above =
+    reference.kind === "empty"
+      ? [summary, emptyReferenceNote(reference.pattern)]
+      : [summary];
+  return fit(above, rows, layout, maxLength);
 }
 
-/** Puts the file table under `overall`, leaving rows off its top as `render` describes. */
-function fit(overall: string, rows: string[], maxLength: number): string {
-  const tail = `\n\n${LEGEND}`;
+/** Puts the file table under the `lead` blocks, leaving rows off its top as `render` describes. */
+function fit(
+  lead: string[],
+  rows: string[],
+  layout: Layout,
+  maxLength: number,
+): string {
+  const fileHeader = tableHeader("File", layout.columns);
+  const tail = `\n\n${legend(layout.legend)}`;
   // The length of the rows still kept, counting the newline before each one.
   let rowsLength = rows.reduce((sum, row) => sum + row.length + 1, 0);
   for (let dropped = 0; dropped < rows.length; dropped++) {
-    const above = dropped === 0 ? [overall] : [overall, omittedLine(dropped)];
-    const top = [...above, tableHeader("File")].join("\n\n");
+    const above = dropped === 0 ? lead : [...lead, omittedLine(dropped)];
+    const top = [...above, fileHeader].join("\n\n");
     if (top.length + rowsLength + tail.length <= maxLength) {
       return [top, ...rows.slice(dropped)].join("\n") + tail;
     }
     rowsLength -= rows[dropped].length + 1;
   }
-  return `${overall}\n\n${omittedLine(rows.length)}${tail}`;
+  return [...lead, omittedLine(rows.length)].join("\n\n") + tail;
+}
+
+/** The collapsed explanation below the tables. GitHub needs its blank lines to render the list as Markdown. */
+function legend(lines: string[]): string {
+  const bullets = lines.map((line) => `- ${line}`).join("\n");
+  return `<details>\n<summary>About these numbers</summary>\n\n${bullets}\n\n</details>`;
 }
 
 function omittedLine(count: number): string {
@@ -235,18 +333,18 @@ function omittedLine(count: number): string {
   return `${subject} not shown, to keep the comment within GitHub's size limit.`;
 }
 
-function byStrengthThenName(first: FileCounts, second: FileCounts): number {
-  const a = strength(first);
-  const b = strength(second);
+function byStrengthThenName(first: FileRow, second: FileRow): number {
+  const a = share(strength(first.current));
+  const b = share(strength(second.current));
   if (a !== b) {
     if (a === null) return 1;
     if (b === null) return -1;
     return b - a;
   }
   return (
-    compare(fileName(first.source), fileName(second.source)) ||
-    compare(first.source, second.source) ||
-    comparePaths(first.path, second.path)
+    compare(fileName(first.label.source), fileName(second.label.source)) ||
+    compare(first.label.source, second.label.source) ||
+    comparePaths(first.label.path, second.label.path)
   );
 }
 
@@ -276,32 +374,98 @@ function fileName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
-/** Killed over killed plus survived, or `null` when no mutant was covered. */
-function strength(counts: Counts): number | null {
-  const covered = counts.killed + counts.survived;
-  return covered === 0 ? null : counts.killed / covered;
+/** The ratio as a number from 0 to 1, or `null` when its denominator is zero. */
+function share({ numerator, denominator }: Ratio): number | null {
+  return denominator === 0 ? null : numerator / denominator;
 }
 
-function cells(counts: Counts): string {
-  const covered = counts.killed + counts.survived;
-  const coverage = fraction(counts.killed, covered + counts.noCoverage);
-  const ratio = strength(counts);
-  const mark = ratio !== null && ratio >= THRESHOLD ? "🍏" : "🍎";
-  return `${coverage} | ${fraction(counts.killed, covered)} | ${mark}`;
+function mark(ratio: Ratio): string {
+  const value = share(ratio);
+  return value !== null && value >= THRESHOLD ? "🍏" : "🍎";
+}
+
+/** A percentage, rounded down to one decimal place, such as `83.3%`, or `n/a` when the denominator is zero. */
+function percent({ numerator, denominator }: Ratio): string {
+  return denominator === 0
+    ? "n/a"
+    : `${(Math.floor((numerator * 1000) / denominator) / 10).toFixed(1)}%`;
+}
+
+/** The percentage followed by its counts, such as `83.3% (5/6)` or `n/a (0/0)`. */
+function fraction(ratio: Ratio): string {
+  return `${percent(ratio)} (${ratio.numerator}/${ratio.denominator})`;
+}
+
+function comparisonColumns(
+  header: string,
+  metric: (counts: Counts) => Ratio,
+): Column[] {
+  return [
+    column(header, "right", (row) => transition(row, metric)),
+    column("Change", "left", (row) => changeCell(row, metric)),
+  ];
 }
 
 /**
- * A percentage, rounded down to one decimal place, followed by its fraction, such as `83.3% (5/6)`, or `n/a (0/0)` when
- * the denominator is zero.
+ * The reference's percentage and then the current fraction, such as `80.0% → 90.0% (9/10)`, or only the current fraction
+ * without a reference.
  */
-function fraction(numerator: number, denominator: number): string {
-  const shown =
-    denominator === 0
-      ? "n/a"
-      : `${(Math.floor((numerator * 1000) / denominator) / 10).toFixed(1)}%`;
-  return `${shown} (${numerator}/${denominator})`;
+function transition(row: Row, metric: (counts: Counts) => Ratio): string {
+  const current = fraction(metric(row.current));
+  return row.reference === null
+    ? current
+    : `${percent(metric(row.reference))} → ${current}`;
 }
 
-function tableHeader(first: string): string {
-  return `| ${first} | Mutation coverage | Test strength | |\n|:---|:---|:---|:---:|`;
+/** The `change` rounded to one decimal place behind an arrow, `new` without a reference, or `n/a`. */
+function changeCell(row: Row, metric: (counts: Counts) => Ratio): string {
+  if (row.reference === null) {
+    return "new";
+  }
+  const points = change(row, metric);
+  if (points === null) {
+    return "n/a";
+  }
+  // Rounding the size alone treats a rise and a fall of the same size alike.
+  const tenths = Math.round(Math.abs(points) * 10);
+  if (tenths === 0) {
+    return "➖ 0.0";
+  }
+  const size = (tenths / 10).toFixed(1);
+  return points > 0 ? `⬆️ +${size}` : `⬇️ -${size}`;
+}
+
+function tableHeader(first: string, columns: Column[]): string {
+  const headers = tableLine([first, ...columns.map((column) => column.header)]);
+  const alignments = columns.map((column) => ALIGNMENT[column.align]);
+  return `${headers}\n|${[ALIGNMENT.left, ...alignments].join("|")}|`;
+}
+
+/** @param link the URL of a file, given its path from the repository root */
+function tableRow(
+  row: Row,
+  columns: Column[],
+  link: (path: string) => string,
+): string {
+  return tableLine([
+    labelCell(row.label, link),
+    ...columns.map((column) => column.cell(row)),
+  ]);
+}
+
+function labelCell(
+  label: Row["label"],
+  link: (path: string) => string,
+): string {
+  if (label.kind === "overall") {
+    return "All mutated classes";
+  }
+  return label.path === null
+    ? label.source
+    : `[${fileName(label.source)}](${link(label.path)})`;
+}
+
+/** An empty cell is a single space. */
+function tableLine(cells: string[]): string {
+  return `|${cells.map((cell) => (cell === "" ? " |" : ` ${cell} |`)).join("")}`;
 }

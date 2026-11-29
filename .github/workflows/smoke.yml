@@ -69,6 +69,39 @@ jobs:
             fi
           done
 
+      # The same mutant, killed. The path is outside the default reports glob.
+      - name: "Smoke: write reference report"
+        run: |
+          mkdir -p smoke/reference
+          cat > smoke/reference/mutations.xml <<'XML'
+          <mutations>
+            <mutation detected='true' status='KILLED'>
+              <sourceFile>report.ts</sourceFile>
+              <mutatedClass>src.report</mutatedClass>
+            </mutation>
+          </mutations>
+          XML
+
+      - name: "Smoke: compare with reference"
+        uses: ./
+        with:
+          header: smoke
+          reference-reports: smoke/reference/mutations.xml
+
+      - name: "Smoke: check comparison"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          body=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- mutation-report smoke -->"))) | .body')
+          for expected in "100.0% → 0.0% (0/1)" "⬇️ -100.0"; do
+            if ! grep -qF -- "$expected" <<<"$body"; then
+              echo "::error::smoke: the comment does not contain: $expected"
+              exit 1
+            fi
+          done
+
       - name: "Smoke: delete comment"
         if: always()
         env:

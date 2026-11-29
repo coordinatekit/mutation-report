@@ -20233,7 +20233,7 @@ var Summary = class {
    */
   addTable(rows) {
     const tableBody = rows.map((row) => {
-      const cells2 = row.map((cell) => {
+      const cells = row.map((cell) => {
         if (typeof cell === "string") {
           return this.wrap("td", cell);
         }
@@ -20242,7 +20242,7 @@ var Summary = class {
         const attrs = Object.assign(Object.assign({}, colspan && { colspan }), rowspan && { rowspan });
         return this.wrap(tag, data, attrs);
       }).join("");
-      return this.wrap("tr", cells2);
+      return this.wrap("tr", cells);
     }).join("");
     const element = this.wrap("table", tableBody);
     return this.addRaw(element).addEOL();
@@ -24606,6 +24606,14 @@ async function readReports(pattern, root) {
     }))
   );
 }
+function overlappingReports(reports, references, root) {
+  const reported = new Set(reports.map((report) => resolve(root, report.path)));
+  return references.map((reference) => reference.path).filter((path) => reported.has(resolve(root, path)));
+}
+function overlapMessage(paths) {
+  const count = paths.length === 1 ? "1 does: " : `${paths.length} do, including `;
+  return `Reference reports must not match \`reports\`, but ${count}${paths[0]}.`;
+}
 
 // src/github.ts
 function commentClient(api, pr) {
@@ -28850,17 +28858,117 @@ var XMLParser = class {
   }
 };
 
+// src/compare.ts
+function coverage(counts) {
+  return {
+    numerator: counts.killed,
+    denominator: counts.killed + counts.survived + counts.noCoverage
+  };
+}
+function strength(counts) {
+  return {
+    numerator: counts.killed,
+    denominator: counts.killed + counts.survived
+  };
+}
+function change(row, metric) {
+  if (row.reference === null) {
+    return null;
+  }
+  const after = metric(row.current);
+  const before = metric(row.reference);
+  if (after.denominator === 0 || before.denominator === 0) {
+    return null;
+  }
+  const difference = after.numerator * before.denominator - before.numerator * after.denominator;
+  return difference * 100 / (after.denominator * before.denominator);
+}
+function plainRows(files) {
+  return files.map((file) => ({
+    label: { kind: "file", source: file.source, path: file.path },
+    current: sum([file]),
+    reference: null
+  }));
+}
+function compareTo(current, reference) {
+  const references = mergeBySource(reference);
+  return plainRows([...mergeBySource(current).values()]).map((row) => {
+    const match = references.get(row.label.source);
+    return { ...row, reference: match === void 0 ? null : sum([match]) };
+  });
+}
+function overall(rows, compared) {
+  return {
+    label: { kind: "overall" },
+    current: sum(rows.map((row) => row.current)),
+    reference: compared ? sum(rows.flatMap((row) => row.reference ?? [])) : null
+  };
+}
+function mergeBySource(files) {
+  const merged = /* @__PURE__ */ new Map();
+  for (const file of files) {
+    const earlier = merged.get(file.source);
+    merged.set(
+      file.source,
+      earlier === void 0 ? file : {
+        source: file.source,
+        path: earlier.path === file.path ? file.path : null,
+        ...sum([earlier, file])
+      }
+    );
+  }
+  return merged;
+}
+function sum(counts) {
+  const total = { killed: 0, survived: 0, noCoverage: 0 };
+  for (const each of counts) {
+    total.killed += each.killed;
+    total.survived += each.survived;
+    total.noCoverage += each.noCoverage;
+  }
+  return total;
+}
+
 // src/report.ts
 var THRESHOLD = 0.8;
-var LEGEND = `<details>
-<summary>About these numbers</summary>
-
-- **Mutation coverage**: the share of all mutants that the tests killed.
-- **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
-- \u{1F34F} means a test strength of ${THRESHOLD * 100}% or more. \u{1F34E} means less than ${THRESHOLD * 100}%, or no mutant was reached.
-- Killed mutants include those that timed out or caused an error, as PITest counts them.
-
-</details>`;
+var COVERAGE_LINE = "**Mutation coverage**: the share of all mutants that the tests killed.";
+var STRENGTH_LINE = "**Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.";
+var KILLED_LINE = "Killed mutants include those that timed out or caused an error, as PITest counts them.";
+function column(header, align, cell) {
+  return { header, align, cell };
+}
+var PLAIN = {
+  columns: [
+    column(
+      "Mutation coverage",
+      "left",
+      (row) => fraction(coverage(row.current))
+    ),
+    column("Test strength", "left", (row) => fraction(strength(row.current))),
+    column("", "center", (row) => mark(strength(row.current)))
+  ],
+  legend: [
+    COVERAGE_LINE,
+    STRENGTH_LINE,
+    `\u{1F34F} means a test strength of ${THRESHOLD * 100}% or more. \u{1F34E} means less than ${THRESHOLD * 100}%, or no mutant was reached.`,
+    KILLED_LINE
+  ]
+};
+var COMPARISON = {
+  columns: [
+    ...comparisonColumns("Mutation coverage", coverage),
+    ...comparisonColumns("Test strength", strength)
+  ],
+  legend: [
+    COVERAGE_LINE,
+    STRENGTH_LINE,
+    "`80.0% \u2192 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
+    "**Change**: the difference in percentage points, rounded to one decimal place. \u2B06\uFE0F is an improvement, \u2B07\uFE0F a decline, and \u2796 a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
+    "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
+    KILLED_LINE
+  ]
+};
+var ALIGNMENT = { left: ":---", right: "---:", center: ":---:" };
 var parser = new XMLParser({
   ignoreAttributes: false,
   isArray: (name) => name === "mutation",
@@ -28941,54 +29049,63 @@ function linkTarget(serverUrl, repo, pullRequest) {
   }
   return { repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`, sha };
 }
-function render(repositoryUrl, sha, files, maxLength) {
+function emptyReferenceNote(pattern) {
+  return `No mutants were found in the reference reports matching \`${pattern}\`, so there is no comparison.`;
+}
+function render(repositoryUrl, sha, files, reference, maxLength) {
   if (files.length === 0) {
     return null;
   }
-  const total = { killed: 0, survived: 0, noCoverage: 0 };
-  for (const file of files) {
-    total.killed += file.killed;
-    total.survived += file.survived;
-    total.noCoverage += file.noCoverage;
-  }
-  const rows = files.toSorted(byStrengthThenName).map((file) => {
-    const shown = file.path === null ? file.source : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${encodePath(file.path)})`;
-    return `| ${shown} | ${cells(file)} |`;
-  });
-  const overall = `${tableHeader("Overall")}
-| All mutated classes | ${cells(total)} |`;
-  return fit(overall, rows, maxLength);
+  const compared = reference.kind === "files";
+  const layout = compared ? COMPARISON : PLAIN;
+  const fileRows = compared ? compareTo(files, reference.files) : plainRows(files);
+  const link = (path) => `${repositoryUrl}/blob/${sha}/${encodePath(path)}`;
+  const summary2 = [
+    tableHeader("Overall", layout.columns),
+    tableRow(overall(fileRows, compared), layout.columns, link)
+  ].join("\n");
+  const rows = fileRows.toSorted(byStrengthThenName).map((row) => tableRow(row, layout.columns, link));
+  const above = reference.kind === "empty" ? [summary2, emptyReferenceNote(reference.pattern)] : [summary2];
+  return fit(above, rows, layout, maxLength);
 }
-function fit(overall, rows, maxLength) {
+function fit(lead, rows, layout, maxLength) {
+  const fileHeader = tableHeader("File", layout.columns);
   const tail = `
 
-${LEGEND}`;
-  let rowsLength = rows.reduce((sum, row) => sum + row.length + 1, 0);
+${legend(layout.legend)}`;
+  let rowsLength = rows.reduce((sum2, row) => sum2 + row.length + 1, 0);
   for (let dropped = 0; dropped < rows.length; dropped++) {
-    const above = dropped === 0 ? [overall] : [overall, omittedLine(dropped)];
-    const top = [...above, tableHeader("File")].join("\n\n");
+    const above = dropped === 0 ? lead : [...lead, omittedLine(dropped)];
+    const top = [...above, fileHeader].join("\n\n");
     if (top.length + rowsLength + tail.length <= maxLength) {
       return [top, ...rows.slice(dropped)].join("\n") + tail;
     }
     rowsLength -= rows[dropped].length + 1;
   }
-  return `${overall}
+  return [...lead, omittedLine(rows.length)].join("\n\n") + tail;
+}
+function legend(lines) {
+  const bullets = lines.map((line) => `- ${line}`).join("\n");
+  return `<details>
+<summary>About these numbers</summary>
 
-${omittedLine(rows.length)}${tail}`;
+${bullets}
+
+</details>`;
 }
 function omittedLine(count) {
   const subject = count === 1 ? "One file with the highest test strength is" : `${count} files with the highest test strength are`;
   return `${subject} not shown, to keep the comment within GitHub's size limit.`;
 }
 function byStrengthThenName(first, second) {
-  const a = strength(first);
-  const b = strength(second);
+  const a = share(strength(first.current));
+  const b = share(strength(second.current));
   if (a !== b) {
     if (a === null) return 1;
     if (b === null) return -1;
     return b - a;
   }
-  return compare(fileName(first.source), fileName(second.source)) || compare(first.source, second.source) || comparePaths(first.path, second.path);
+  return compare(fileName(first.label.source), fileName(second.label.source)) || compare(first.label.source, second.label.source) || comparePaths(first.label.path, second.label.path);
 }
 function comparePaths(first, second) {
   if (first === null || second === null) {
@@ -29005,24 +29122,64 @@ function encodePath(path) {
 function fileName(path) {
   return path.slice(path.lastIndexOf("/") + 1);
 }
-function strength(counts) {
-  const covered = counts.killed + counts.survived;
-  return covered === 0 ? null : counts.killed / covered;
+function share({ numerator, denominator }) {
+  return denominator === 0 ? null : numerator / denominator;
 }
-function cells(counts) {
-  const covered = counts.killed + counts.survived;
-  const coverage = fraction(counts.killed, covered + counts.noCoverage);
-  const ratio = strength(counts);
-  const mark = ratio !== null && ratio >= THRESHOLD ? "\u{1F34F}" : "\u{1F34E}";
-  return `${coverage} | ${fraction(counts.killed, covered)} | ${mark}`;
+function mark(ratio) {
+  const value = share(ratio);
+  return value !== null && value >= THRESHOLD ? "\u{1F34F}" : "\u{1F34E}";
 }
-function fraction(numerator, denominator) {
-  const shown = denominator === 0 ? "n/a" : `${(Math.floor(numerator * 1e3 / denominator) / 10).toFixed(1)}%`;
-  return `${shown} (${numerator}/${denominator})`;
+function percent({ numerator, denominator }) {
+  return denominator === 0 ? "n/a" : `${(Math.floor(numerator * 1e3 / denominator) / 10).toFixed(1)}%`;
 }
-function tableHeader(first) {
-  return `| ${first} | Mutation coverage | Test strength | |
-|:---|:---|:---|:---:|`;
+function fraction(ratio) {
+  return `${percent(ratio)} (${ratio.numerator}/${ratio.denominator})`;
+}
+function comparisonColumns(header, metric) {
+  return [
+    column(header, "right", (row) => transition(row, metric)),
+    column("Change", "left", (row) => changeCell(row, metric))
+  ];
+}
+function transition(row, metric) {
+  const current = fraction(metric(row.current));
+  return row.reference === null ? current : `${percent(metric(row.reference))} \u2192 ${current}`;
+}
+function changeCell(row, metric) {
+  if (row.reference === null) {
+    return "new";
+  }
+  const points = change(row, metric);
+  if (points === null) {
+    return "n/a";
+  }
+  const tenths = Math.round(Math.abs(points) * 10);
+  if (tenths === 0) {
+    return "\u2796 0.0";
+  }
+  const size = (tenths / 10).toFixed(1);
+  return points > 0 ? `\u2B06\uFE0F +${size}` : `\u2B07\uFE0F -${size}`;
+}
+function tableHeader(first, columns) {
+  const headers = tableLine([first, ...columns.map((column2) => column2.header)]);
+  const alignments = columns.map((column2) => ALIGNMENT[column2.align]);
+  return `${headers}
+|${[ALIGNMENT.left, ...alignments].join("|")}|`;
+}
+function tableRow(row, columns, link) {
+  return tableLine([
+    labelCell(row.label, link),
+    ...columns.map((column2) => column2.cell(row))
+  ]);
+}
+function labelCell(label, link) {
+  if (label.kind === "overall") {
+    return "All mutated classes";
+  }
+  return label.path === null ? label.source : `[${fileName(label.source)}](${link(label.path)})`;
+}
+function tableLine(cells) {
+  return `|${cells.map((cell) => cell === "" ? " |" : ` ${cell} |`).join("")}`;
 }
 
 // src/sources.ts
@@ -29095,10 +29252,16 @@ async function run2() {
     return;
   }
   const pattern = getInput("reports", { required: true });
+  const referencePattern = getInput("reference-reports");
   const header = getInput("header", { required: true });
   const token = getInput("github-token", { required: true });
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
   const reports = await readReports(pattern, root);
+  const referenceReports = referencePattern === "" ? [] : await readReports(referencePattern, root);
+  const overlap = overlappingReports(reports, referenceReports, root);
+  if (overlap.length > 0) {
+    throw new Error(overlapMessage(overlap));
+  }
   let tracked = [];
   if (reports.length > 0) {
     try {
@@ -29120,18 +29283,32 @@ async function run2() {
       `${unfound} source file(s) were not found in the repository, so their rows have no link.`
     );
   }
+  let read = `${reports.length} report(s)`;
+  let reference = { kind: "none" };
+  if (referencePattern !== "") {
+    read += ` and ${referenceReports.length} reference report(s)`;
+    const referenceFiles = referenceReports.flatMap(
+      (report) => tally(parse3(report.xml, report.path), () => null)
+    );
+    if (referenceFiles.length === 0) {
+      warning(emptyReferenceNote(referencePattern));
+      reference = { kind: "empty", pattern: referencePattern };
+    } else {
+      reference = { kind: "files", files: referenceFiles };
+    }
+  }
   const { repositoryUrl, sha } = linkTarget(
     context2.serverUrl,
     context2.repo,
     context2.payload.pull_request
   );
-  const body = render(repositoryUrl, sha, files, bodyLimit(header));
+  const body = render(repositoryUrl, sha, files, reference, bodyLimit(header));
   const outcome = await upsert(
     commentClient(getOctokit(token), context2.issue),
     header,
     body
   );
-  info(`Read ${reports.length} report(s); comment ${outcome}.`);
+  info(`Read ${read}; comment ${outcome}.`);
 }
 try {
   await run2();

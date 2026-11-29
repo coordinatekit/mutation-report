@@ -41,3 +41,25 @@ export async function readReports(
     })),
   );
 }
+
+/**
+ * The paths of the `references` that are also among `reports`, as matched and in their order. Paths are the same when
+ * they resolve against `root` to the same string. Such a file would be counted on both sides of the comparison.
+ */
+export function overlappingReports(
+  reports: Report[],
+  references: Report[],
+  root: string,
+): string[] {
+  const reported = new Set(reports.map((report) => resolve(root, report.path)));
+  return references
+    .map((reference) => reference.path)
+    .filter((path) => reported.has(resolve(root, path)));
+}
+
+/** Why the step fails when `paths`, the reference reports that also match `reports`, is not empty. */
+export function overlapMessage(paths: string[]): string {
+  const count =
+    paths.length === 1 ? "1 does: " : `${paths.length} do, including `;
+  return `Reference reports must not match \`reports\`, but ${count}${paths[0]}.`;
+}
