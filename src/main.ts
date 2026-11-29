@@ -23,6 +23,7 @@ import {
   emptyReferenceNote,
   linkTarget,
   parse,
+  parseThreshold,
   render,
   tally,
   type Reference,
@@ -38,6 +39,9 @@ async function run(): Promise<void> {
   const referencePattern = core.getInput("reference-reports");
   const header = core.getInput("header", { required: true });
   const token = core.getInput("github-token", { required: true });
+  const threshold = parseThreshold(
+    core.getInput("mutation-coverage-threshold"),
+  );
 
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
   const reports = await readReports(pattern, root);
@@ -88,7 +92,10 @@ async function run(): Promise<void> {
     context.repo,
     context.payload.pull_request,
   );
-  const body = render(repositoryUrl, sha, files, reference, bodyLimit(header));
+  const body = render(repositoryUrl, sha, files, reference, {
+    threshold,
+    maxLength: bodyLimit(header),
+  });
 
   const outcome = await upsert(
     commentClient(getOctokit(token), context.issue),

@@ -23,6 +23,12 @@ inputs:
       Glob for mutations.xml reports to compare against, such as the base branch's, relative to the workspace or
       absolute. Source files are compared by package path and name, across all reports. Empty means no comparison.
     required: false
+  mutation-coverage-threshold:
+    description: >-
+      The lowest mutation coverage, as a percentage from 0 to 100, that gets a green circle. It is on the same scale as
+      PITest's mutationThreshold.
+    required: false
+    default: "80"
 
 runs:
   using: node24
