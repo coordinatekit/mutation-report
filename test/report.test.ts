@@ -91,16 +91,18 @@ function file(
   return { source, path: locate(source), killed, survived, noCoverage };
 }
 
-function renderLines(...files: FileCounts[]): string[] {
-  const markdown = render(
+function renderComment(
+  files: FileCounts[],
+  reference: Reference = { kind: "none" },
+  maxLength = Infinity,
+): string | null {
+  return render(
     "https://github.com/owner/repository",
     "abc123",
     files,
-    { kind: "none" },
-    Infinity,
+    reference,
+    maxLength,
   );
-  assert.ok(markdown !== null);
-  return markdown.split("\n");
 }
 
 function row(lines: string[], name: string): string {
@@ -391,20 +393,14 @@ describe("linkTarget", () => {
 
 describe("render", () => {
   it("returns null when there are no mutants", () => {
-    assert.equal(
-      render(
-        "https://github.com/owner/repository",
-        "abc123",
-        [],
-        { kind: "none" },
-        Infinity,
-      ),
-      null,
-    );
+    assert.equal(renderComment([]), null);
   });
 
   it("totals every file in the overall row", () => {
-    const lines = renderLines(file("A.java", 3, 1, 2), file("B.java", 5, 1, 1));
+    const lines = renderComment([
+      file("A.java", 3, 1, 2),
+      file("B.java", 5, 1, 1),
+    ])!.split("\n");
 
     assert.match(
       row(lines, "All mutated classes"),
@@ -413,18 +409,12 @@ describe("render", () => {
   });
 
   it("renders the full tables for several files", () => {
-    const markdown = render(
-      "https://github.com/owner/repository",
-      "abc123",
-      [
-        file("Untested.java", 0, 0, 3),
-        file("Beta.java", 8, 2),
-        file("Low.java", 1, 1),
-        file("Alpha.java", 4, 1, 1),
-      ],
-      { kind: "none" },
-      Infinity,
-    );
+    const markdown = renderComment([
+      file("Untested.java", 0, 0, 3),
+      file("Beta.java", 8, 2),
+      file("Low.java", 1, 1),
+      file("Alpha.java", 4, 1, 1),
+    ]);
 
     assert.equal(
       markdown,
@@ -446,7 +436,7 @@ describe("render", () => {
   });
 
   it("links each file at the commit", () => {
-    const lines = renderLines(file("A.java", 1, 0));
+    const lines = renderComment([file("A.java", 1, 0)])!.split("\n");
 
     assert.ok(
       row(lines, "[A.java]").includes(
@@ -456,13 +446,15 @@ describe("render", () => {
   });
 
   it("percent-encodes each segment of a linked path", () => {
-    const lines = renderLines({
-      source: "org/example/A.java",
-      path: "my module/#1?/(a)/b)/org/example/A.java",
-      killed: 1,
-      survived: 0,
-      noCoverage: 0,
-    });
+    const lines = renderComment([
+      {
+        source: "org/example/A.java",
+        path: "my module/#1?/(a)/b)/org/example/A.java",
+        killed: 1,
+        survived: 0,
+        noCoverage: 0,
+      },
+    ])!.split("\n");
 
     assert.ok(
       row(lines, "[A.java]").includes(
@@ -472,10 +464,10 @@ describe("render", () => {
   });
 
   it("passes a file at 80% and fails one just below", () => {
-    const lines = renderLines(
+    const lines = renderComment([
       file("At.java", 4, 1),
       file("Below.java", 799, 201),
-    );
+    ])!.split("\n");
 
     assert.match(row(lines, "[At.java]"), /\| 80\.0% \(4\/5\) \| 🍏 \|$/);
     assert.match(
@@ -485,20 +477,20 @@ describe("render", () => {
   });
 
   it("rounds a strength just under 80% down, so it never shows as passing", () => {
-    const lines = renderLines(file("A.java", 7999, 2001));
+    const lines = renderComment([file("A.java", 7999, 2001)])!.split("\n");
 
     assert.match(row(lines, "[A.java]"), /\| 79\.9% \(7999\/10000\) \| 🍎 \|$/);
   });
 
   it("keeps a percentage that is exact at one decimal place", () => {
     // (11 / 1000) * 1000 is exact, but (11 / 1000) * 100 * 10 falls just under 11.
-    const lines = renderLines(file("A.java", 11, 989));
+    const lines = renderComment([file("A.java", 11, 989)])!.split("\n");
 
     assert.match(row(lines, "[A.java]"), /\| 1\.1% \(11\/1000\) \| 🍎 \|$/);
   });
 
   it("leaves mutants without coverage out of test strength", () => {
-    const lines = renderLines(file("A.java", 1, 0, 9));
+    const lines = renderComment([file("A.java", 1, 0, 9)])!.split("\n");
 
     assert.match(
       row(lines, "[A.java]"),
@@ -507,7 +499,7 @@ describe("render", () => {
   });
 
   it("shows n/a and fails a file with no covered mutants", () => {
-    const lines = renderLines(file("A.java", 0, 0, 3));
+    const lines = renderComment([file("A.java", 0, 0, 3)])!.split("\n");
 
     assert.match(
       row(lines, "[A.java]"),
@@ -516,22 +508,22 @@ describe("render", () => {
   });
 
   it("sorts files by test strength, highest first, then by name", () => {
-    const lines = renderLines(
+    const lines = renderComment([
       file("Low.java", 1, 3),
       file("Beta.java", 4, 1),
       file("High.java", 9, 0),
       file("Alpha.java", 8, 2),
-    );
+    ])!.split("\n");
 
     assert.deepEqual(rowOrder(lines), ["High", "Alpha", "Beta", "Low"]);
   });
 
   it("puts files with no covered mutants last, by name", () => {
-    const lines = renderLines(
+    const lines = renderComment([
       file("Zero.java", 0, 1),
       file("NoneB.java", 0, 0, 2),
       file("NoneA.java", 0, 0, 1),
-    );
+    ])!.split("\n");
 
     assert.deepEqual(rowOrder(lines), ["Zero", "NoneA", "NoneB"]);
   });
@@ -539,7 +531,7 @@ describe("render", () => {
   it("orders same-named files by their full path", () => {
     const counts = { killed: 1, survived: 0, noCoverage: 0 };
 
-    const lines = renderLines(
+    const lines = renderComment([
       {
         source: "org/zeta/Foo.java",
         path: "app/src/main/java/org/zeta/Foo.java",
@@ -550,7 +542,7 @@ describe("render", () => {
         path: "app/src/main/java/org/alpha/Foo.java",
         ...counts,
       },
-    );
+    ])!.split("\n");
 
     assert.deepEqual(rowOrder(lines, /org\/(\w+)\/Foo\.java\)/), [
       "alpha",
@@ -559,13 +551,15 @@ describe("render", () => {
   });
 
   it("shows a file without a path as its package path, unlinked", () => {
-    const lines = renderLines({
-      source: "org/example/Banner.java",
-      path: null,
-      killed: 1,
-      survived: 0,
-      noCoverage: 0,
-    });
+    const lines = renderComment([
+      {
+        source: "org/example/Banner.java",
+        path: null,
+        killed: 1,
+        survived: 0,
+        noCoverage: 0,
+      },
+    ])!.split("\n");
 
     assert.equal(
       row(lines, "Banner.java"),
@@ -581,13 +575,13 @@ describe("render", () => {
       ...counts,
     });
 
-    const lines = renderLines(
+    const lines = renderComment([
       at("Acme/Zed.java", null),
       at("org/zeta/Beta.java", "app/src/main/java/org/zeta/Beta.java"),
       at("org/example/Beta.java", null),
       at("org/example/Beta.java", "lib/src/main/java/org/example/Beta.java"),
       at("org/example/Beta.java", "app/src/main/java/org/example/Beta.java"),
-    );
+    ])!.split("\n");
 
     // Each file row's first cell, which has no spaces.
     assert.deepEqual(rowOrder(lines, /^\| (\S+) \| \d/), [
@@ -630,22 +624,12 @@ describe("render within a length limit", () => {
     LEGEND,
   ].join("\n");
 
-  function renderWithin(maxLength: number): string {
-    const markdown = render(
-      "https://github.com/owner/repository",
-      "abc123",
-      [
-        file("Low.java", 1, 1),
-        file("Untested.java", 0, 0, 3),
-        file("High.java", 9, 1),
-        file("Middle.java", 4, 1),
-      ],
-      { kind: "none" },
-      maxLength,
-    );
-    assert.ok(markdown !== null);
-    return markdown;
-  }
+  const FILES = [
+    file("Low.java", 1, 1),
+    file("Untested.java", 0, 0, 3),
+    file("High.java", 9, 1),
+    file("Middle.java", 4, 1),
+  ];
 
   it("keeps every row when the full output fits exactly", () => {
     const expected = [
@@ -660,17 +644,20 @@ describe("render within a length limit", () => {
       LEGEND,
     ].join("\n");
 
-    assert.equal(renderWithin(expected.length), expected);
+    assert.equal(renderComment(FILES, undefined, expected.length), expected);
   });
 
   it("leaves rows off the top and says how many", () => {
-    assert.equal(renderWithin(TWO_OMITTED.length), TWO_OMITTED);
+    assert.equal(
+      renderComment(FILES, undefined, TWO_OMITTED.length),
+      TWO_OMITTED,
+    );
   });
 
   it("leaves off another row when one character over", () => {
     const limit = TWO_OMITTED.length - 1;
 
-    const markdown = renderWithin(limit);
+    const markdown = renderComment(FILES, undefined, limit)!;
 
     assert.deepEqual(rowOrder(markdown.split("\n")), ["Untested"]);
     assert.ok(markdown.length <= limit);
@@ -690,7 +677,7 @@ describe("render within a length limit", () => {
       LEGEND,
     ].join("\n");
 
-    assert.equal(renderWithin(expected.length), expected);
+    assert.equal(renderComment(FILES, undefined, expected.length), expected);
   });
 
   it("keeps a file with no covered mutants longest", () => {
@@ -705,7 +692,7 @@ describe("render within a length limit", () => {
       LEGEND,
     ].join("\n");
 
-    assert.equal(renderWithin(expected.length), expected);
+    assert.equal(renderComment(FILES, undefined, expected.length), expected);
   });
 
   it("leaves out the file table when no row fits", () => {
@@ -717,38 +704,22 @@ describe("render within a length limit", () => {
       LEGEND,
     ].join("\n");
 
-    assert.equal(renderWithin(0), expected);
+    assert.equal(renderComment(FILES, undefined, 0), expected);
   });
 });
 
 describe("render with a reference", () => {
-  function renderAgainst(
-    files: FileCounts[],
-    reference: Reference,
-    maxLength = Infinity,
-  ): string {
-    const markdown = render(
-      "https://github.com/owner/repository",
-      "abc123",
-      files,
-      reference,
-      maxLength,
-    );
-    assert.ok(markdown !== null);
-    return markdown;
-  }
-
   /** The row for `A.java`, from its first ratio cell on. */
   function comparedCells(current: FileCounts, ...reference: FileCounts[]) {
-    const markdown = renderAgainst([current], {
+    const markdown = renderComment([current], {
       kind: "files",
       files: reference,
-    });
+    })!;
     return row(markdown.split("\n"), "[A.java]").replace(/^\| \S+ /, "");
   }
 
   it("renders the full comparison tables", () => {
-    const markdown = renderAgainst(
+    const markdown = renderComment(
       [
         file("Untested.java", 0, 0, 3),
         file("Beta.java", 8, 2),
@@ -824,37 +795,92 @@ describe("render with a reference", () => {
     );
   });
 
-  for (const [description, current, reference, cell] of [
+  for (const [description, current, reference, cells] of [
     [
       "current",
       file("A.java", 0, 0, 1),
       file("A.java", 1, 0),
-      "100.0% → n/a (0/0)",
+      "| 100.0% → 0.0% (0/1) | ⬇️ -100.0 | 100.0% → n/a (0/0) | n/a |",
     ],
     [
       "reference",
       file("A.java", 1, 0),
       file("A.java", 0, 0, 1),
-      "n/a → 100.0% (1/1)",
+      "| 0.0% → 100.0% (1/1) | ⬆️ +100.0 | n/a → 100.0% (1/1) | n/a |",
     ],
   ] as const) {
     it(`shows a change of n/a when the ${description} side has no ratio`, () => {
-      assert.ok(
-        comparedCells(current, reference).endsWith(`| ${cell} | n/a |`),
-      );
+      assert.equal(comparedCells(current, reference), cells);
     });
   }
 
+  it("shows a merged row with differing paths as its package path, unlinked", () => {
+    const inLib = (counts: FileCounts): FileCounts => ({
+      ...counts,
+      path: "lib/src/main/java/org/example/A.java",
+    });
+
+    const markdown = renderComment(
+      [file("A.java", 3, 1), inLib(file("A.java", 5, 0, 1))],
+      {
+        kind: "files",
+        files: [file("A.java", 1, 1), inLib(file("A.java", 2, 0))],
+      },
+    )!;
+
+    assert.equal(
+      row(markdown.split("\n"), "org/example/A.java"),
+      "| org/example/A.java | 75.0% → 80.0% (8/10) | ⬆️ +5.0 | 75.0% → 88.8% (8/9) | ⬆️ +13.9 |",
+    );
+  });
+
   it("shows an overall change of n/a when no file is in the reference", () => {
-    const markdown = renderAgainst([file("A.java", 9, 1)], {
+    const markdown = renderComment([file("A.java", 9, 1)], {
       kind: "files",
       files: [file("B.java", 1, 0)],
-    });
+    })!;
 
     assert.equal(
       row(markdown.split("\n"), "All mutated classes"),
       "| All mutated classes | n/a → 90.0% (9/10) | n/a | n/a → 90.0% (9/10) | n/a |",
     );
+  });
+
+  it("leaves rows off a comparison table to fit exactly", () => {
+    const expected = [
+      "| Overall | Mutation coverage | Change | Test strength | Change |",
+      "|:---|---:|:---|---:|:---|",
+      "| All mutated classes | 76.4% → 70.0% (14/20) | ⬇️ -6.5 | 76.4% → 82.3% (14/17) | ⬆️ +5.9 |",
+      "",
+      "2 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+      "",
+      "| File | Mutation coverage | Change | Test strength | Change |",
+      "|:---|---:|:---|---:|:---|",
+      "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% → 50.0% (1/2) | ➖ 0.0 | 50.0% → 50.0% (1/2) | ➖ 0.0 |",
+      "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | new | n/a (0/0) | new |",
+      "",
+      COMPARISON_LEGEND,
+    ].join("\n");
+
+    const markdown = renderComment(
+      [
+        file("Low.java", 1, 1),
+        file("Untested.java", 0, 0, 3),
+        file("High.java", 9, 1),
+        file("Middle.java", 4, 1),
+      ],
+      {
+        kind: "files",
+        files: [
+          file("High.java", 8, 2),
+          file("Middle.java", 4, 1),
+          file("Low.java", 1, 1),
+        ],
+      },
+      expected.length,
+    );
+
+    assert.equal(markdown, expected);
   });
 
   const EMPTY: Reference = { kind: "empty", pattern: "base/**/mutations.xml" };
@@ -867,7 +893,7 @@ describe("render with a reference", () => {
 
   it("renders the plain tables and legend, with a note, for an empty reference", () => {
     assert.equal(
-      renderAgainst([file("A.java", 1, 0)], EMPTY),
+      renderComment([file("A.java", 1, 0)], EMPTY),
       [
         "| Overall | Mutation coverage | Test strength | |",
         "|:---|:---|:---|:---:|",
@@ -906,9 +932,9 @@ describe("render with a reference", () => {
       LEGEND,
     ].join("\n");
 
-    assert.equal(renderAgainst(TWO_FILES, EMPTY, expected.length), expected);
+    assert.equal(renderComment(TWO_FILES, EMPTY, expected.length), expected);
     assert.ok(
-      !renderAgainst(TWO_FILES, EMPTY, expected.length - 1).includes(
+      !renderComment(TWO_FILES, EMPTY, expected.length - 1)!.includes(
         "[Low.java]",
       ),
     );
@@ -922,6 +948,6 @@ describe("render with a reference", () => {
       LEGEND,
     ].join("\n");
 
-    assert.equal(renderAgainst(TWO_FILES, EMPTY, 0), expected);
+    assert.equal(renderComment(TWO_FILES, EMPTY, 0), expected);
   });
 });
