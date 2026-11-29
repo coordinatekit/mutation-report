@@ -16,30 +16,34 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
-import { readReports } from "../src/gather.ts";
+import {
+  overlapMessage,
+  overlappingReports,
+  readReports,
+} from "../src/gather.ts";
 
 const PATTERN = "*/build/reports/pitest/mutations.xml";
 
+let root: string;
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "mutation-report-"));
+});
+
+afterEach(async () => {
+  await rm(root, { recursive: true });
+});
+
+async function writeReport(module: string, xml: string): Promise<void> {
+  const directory = join(root, module, "build/reports/pitest");
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, "mutations.xml"), xml);
+}
+
 describe("readReports", () => {
-  let root: string;
-
-  beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "mutation-report-"));
-  });
-
-  afterEach(async () => {
-    await rm(root, { recursive: true });
-  });
-
-  async function writeReport(module: string, xml: string): Promise<void> {
-    const directory = join(root, module, "build/reports/pitest");
-    await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, "mutations.xml"), xml);
-  }
-
   it("reads each report with its path, in path order", async () => {
     await writeReport("cli-brand", "<second/>");
     await writeReport("architecture", "<first/>");
@@ -107,6 +111,97 @@ describe("readReports", () => {
         join("libs/core/build/reports/pitest/mutations.xml"),
         join("service/target/pit-reports/mutations.xml"),
       ],
+    );
+  });
+});
+
+describe("overlappingReports", () => {
+  it("finds a report that both patterns match", async () => {
+    await writeReport("app", "<mutations/>");
+    const reports = await readReports(PATTERN, root);
+    const references = await readReports(PATTERN, root);
+
+    const overlap = overlappingReports(reports, references, root);
+
+    assert.deepEqual(overlap, [
+      join("app", "build/reports/pitest/mutations.xml"),
+    ]);
+  });
+
+  it("finds a report matched by a relative and an absolute pattern", async () => {
+    await writeReport("app", "<mutations/>");
+    const path = join(root, "app/build/reports/pitest/mutations.xml");
+    const reports = await readReports(PATTERN, root);
+    const references = await readReports(path, root);
+
+    const overlap = overlappingReports(reports, references, root);
+
+    assert.deepEqual(overlap, [path]);
+  });
+
+  it("finds nothing when the patterns match different files", async () => {
+    await writeReport("app", "<mutations/>");
+    await writeReport("base", "<mutations/>");
+    const reports = await readReports(
+      "app/build/reports/pitest/mutations.xml",
+      root,
+    );
+    const references = await readReports(
+      "base/build/reports/pitest/mutations.xml",
+      root,
+    );
+
+    const overlap = overlappingReports(reports, references, root);
+
+    assert.deepEqual(overlap, []);
+  });
+
+  it("lists only the overlapping reference reports, in path order", async () => {
+    await writeReport("cli-brand", "<mutations/>");
+    await writeReport("base", "<mutations/>");
+    await writeReport("architecture", "<mutations/>");
+    const reports = await readReports(
+      "{architecture,cli-brand}/build/reports/pitest/mutations.xml",
+      root,
+    );
+    const references = await readReports(PATTERN, root);
+
+    const overlap = overlappingReports(reports, references, root);
+
+    assert.deepEqual(overlap, [
+      join("architecture", "build/reports/pitest/mutations.xml"),
+      join("cli-brand", "build/reports/pitest/mutations.xml"),
+    ]);
+  });
+
+  it("finds a report that a pattern reaches through the root's parent", async () => {
+    await writeReport("app", "<mutations/>");
+    const reports = await readReports(PATTERN, root);
+    const references = await readReports(
+      `../${basename(root)}/app/build/reports/pitest/mutations.xml`,
+      root,
+    );
+
+    const overlap = overlappingReports(reports, references, root);
+
+    assert.deepEqual(overlap, [
+      join("..", basename(root), "app/build/reports/pitest/mutations.xml"),
+    ]);
+  });
+});
+
+describe("overlapMessage", () => {
+  it("words the failure for one report", () => {
+    assert.equal(
+      overlapMessage(["base/mutations.xml"]),
+      "Reference reports must not match `reports`, but 1 does: base/mutations.xml.",
+    );
+  });
+
+  it("words the failure for several reports", () => {
+    assert.equal(
+      overlapMessage(["a/mutations.xml", "b/mutations.xml", "c/mutations.xml"]),
+      "Reference reports must not match `reports`, but 3 do, including a/mutations.xml.",
     );
   });
 });

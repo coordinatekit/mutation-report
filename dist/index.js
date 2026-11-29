@@ -24606,6 +24606,14 @@ async function readReports(pattern, root) {
     }))
   );
 }
+function overlappingReports(reports, references, root) {
+  const reported = new Set(reports.map((report) => resolve(root, report.path)));
+  return references.map((reference) => reference.path).filter((path) => reported.has(resolve(root, path)));
+}
+function overlapMessage(paths) {
+  const count = paths.length === 1 ? "1 does: " : `${paths.length} do, including `;
+  return `Reference reports must not match \`reports\`, but ${count}${paths[0]}.`;
+}
 
 // src/github.ts
 function commentClient(api, pr) {
@@ -29254,6 +29262,11 @@ async function run2() {
   const token = getInput("github-token", { required: true });
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
   const reports = await readReports(pattern, root);
+  const referenceReports = referencePattern === "" ? [] : await readReports(referencePattern, root);
+  const overlap = overlappingReports(reports, referenceReports, root);
+  if (overlap.length > 0) {
+    throw new Error(overlapMessage(overlap));
+  }
   let tracked = [];
   if (reports.length > 0) {
     try {
@@ -29278,7 +29291,6 @@ async function run2() {
   let read = `${reports.length} report(s)`;
   let reference = { kind: "none" };
   if (referencePattern !== "") {
-    const referenceReports = await readReports(referencePattern, root);
     read += ` and ${referenceReports.length} reference report(s)`;
     const referenceFiles = referenceReports.flatMap(
       (report) => tally(parse3(report.xml, report.path), () => null)

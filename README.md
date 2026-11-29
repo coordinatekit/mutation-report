@@ -60,7 +60,7 @@ Each mutant is killed, survived, or without coverage. A killed mutant is one PIT
 
 ## Comparing with reference reports
 
-With `reference-reports` set, both tables show how the numbers differ from a second set of PITest reports, the reference, which usually comes from the base branch. The action does not produce or download these reports. The calling workflow puts them on the runner, for example from an artifact or a cache. Reference reports must not match `reports`, or they are counted as this pull request's results.
+With `reference-reports` set, both tables show how the numbers differ from a second set of PITest reports, the reference, which usually comes from the base branch. The action does not produce or download these reports. The calling workflow puts them on the runner, for example from an artifact or a cache. Reference reports must not match `reports`. If any file matches both, the step fails.
 
 In this example, one workflow runs on pull requests and on pushes to the base branch. A push uploads its reports as an artifact, and a pull request downloads the artifact from the latest successful push run on its base branch. The workflow file is `build.yml`, so change that name to match yours. The upload path is for Gradle, and Maven's is `**/target/pit-reports/mutations.xml`.
 

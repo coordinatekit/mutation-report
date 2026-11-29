@@ -17,7 +17,7 @@ import * as core from "@actions/core";
 import { context, getOctokit } from "@actions/github";
 
 import { bodyLimit, upsert } from "./comment.ts";
-import { readReports } from "./gather.ts";
+import { overlapMessage, overlappingReports, readReports } from "./gather.ts";
 import { commentClient } from "./github.ts";
 import {
   emptyReferenceNote,
@@ -41,6 +41,12 @@ async function run(): Promise<void> {
 
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
   const reports = await readReports(pattern, root);
+  const referenceReports =
+    referencePattern === "" ? [] : await readReports(referencePattern, root);
+  const overlap = overlappingReports(reports, referenceReports, root);
+  if (overlap.length > 0) {
+    throw new Error(overlapMessage(overlap));
+  }
   let tracked: string[] = [];
   if (reports.length > 0) {
     try {
@@ -65,7 +71,6 @@ async function run(): Promise<void> {
   let read = `${reports.length} report(s)`;
   let reference: Reference = { kind: "none" };
   if (referencePattern !== "") {
-    const referenceReports = await readReports(referencePattern, root);
     read += ` and ${referenceReports.length} reference report(s)`;
     // Reference files are never linked.
     const referenceFiles = referenceReports.flatMap((report) =>
