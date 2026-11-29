@@ -1,0 +1,82 @@
+name: Smoke
+
+# Runs the committed bundle against the calling pull request, with the workflow's own token.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit that holds the bundle to test.
+        type: string
+        required: true
+
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    # Overlapping runs on one pull request would interfere with each other's comment.
+    concurrency:
+      group: smoke-${{ github.event.pull_request.number }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: "Smoke: write report"
+        run: |
+          mkdir -p smoke/build/reports/pitest
+          cat > smoke/build/reports/pitest/mutations.xml <<'XML'
+          <mutations>
+            <mutation detected='false' status='SURVIVED'>
+              <sourceFile>report.ts</sourceFile>
+              <mutatedClass>src.report</mutatedClass>
+            </mutation>
+          </mutations>
+          XML
+
+      - name: "Smoke: create comment"
+        uses: ./
+        with:
+          header: smoke
+
+      - name: "Smoke: update comment"
+        uses: ./
+        with:
+          header: smoke
+
+      # A second comment means the update did not find the first. Only the workflow token's own comments count, so one
+      # left by a local run is ignored.
+      - name: "Smoke: check one comment"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- mutation-report smoke -->"))) | .id')
+          count=$(grep -c . <<<"$ids" || true)
+          if [ "$count" -ne 1 ]; then
+            echo "::error::smoke: expected one comment, found $count"
+            exit 1
+          fi
+          # The comment must show the smoke heading, a linked row for the tracked src/report.ts, and its survived mutant
+          # (0 of 1 killed).
+          body=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- mutation-report smoke -->"))) | .body')
+          for expected in "## Mutation Testing (smoke)" "[report.ts](" "| 0.0% (0/1) | 0.0% (0/1) |"; do
+            if ! grep -qF -- "$expected" <<<"$body"; then
+              echo "::error::smoke: the comment does not contain: $expected"
+              exit 1
+            fi
+          done
+
+      - name: "Smoke: delete comment"
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- mutation-report smoke -->"))) | .id')
+          for id in $ids; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id"
+          done

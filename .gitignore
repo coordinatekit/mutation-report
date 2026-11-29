@@ -12,3 +12,11 @@
 !/.github/**/*.md
 !/.gitignore
 !/.pre-commit-config.yaml
+!/.prettierignore
+!/action.yml
+!/package.json
+!/package-lock.json
+!/tsconfig.json
+!/src
+!/test
+!/dist

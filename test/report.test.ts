@@ -1,0 +1,677 @@
+/*
+ * Copyright 2025-present Andy Marek
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  linkTarget,
+  parse,
+  render,
+  tally,
+  type FileCounts,
+  type Mutation,
+} from "../src/report.ts";
+
+/** Shaped like PITest's output, which quotes attributes with `'` and escapes `<init>`. */
+function mutationXml(status: string, detected: boolean): string {
+  return `<mutation detected='${detected}' status='${status}' numberOfTestsRun='1'>
+        <sourceFile>Banner.java</sourceFile>
+        <mutatedClass>org.example.Banner</mutatedClass>
+        <mutatedMethod>&lt;init&gt;</mutatedMethod>
+    </mutation>`;
+}
+
+function reportXml(...mutations: string[]): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<mutations partial="true">\n${mutations.join("\n")}\n</mutations>\n`;
+}
+
+const PATH = "app/build/reports/pitest/mutations.xml";
+
+/** A report with one complete mutant, with `search` in it replaced. */
+function alteredXml(search: string | RegExp, replacement: string): string {
+  const complete = mutationXml("KILLED", true);
+  const altered = complete.replace(search, replacement);
+  assert.notEqual(altered, complete);
+  return reportXml(altered);
+}
+
+function mutation(mutatedClass: string, sourceFile: string): Mutation {
+  return { mutatedClass, sourceFile, status: "KILLED", detected: true };
+}
+
+/** Finds every source in the `app` module's Java source root. */
+function locate(source: string): string {
+  return `app/src/main/java/${source}`;
+}
+
+function file(
+  name: string,
+  killed: number,
+  survived: number,
+  noCoverage = 0,
+): FileCounts {
+  const source = `org/example/${name}`;
+  return { source, path: locate(source), killed, survived, noCoverage };
+}
+
+function renderLines(...files: FileCounts[]): string[] {
+  const markdown = render(
+    "https://github.com/owner/repository",
+    "abc123",
+    files,
+    Infinity,
+  );
+  assert.ok(markdown !== null);
+  return markdown.split("\n");
+}
+
+function row(lines: string[], name: string): string {
+  const found = lines.find((line) => line.includes(name));
+  assert.ok(found !== undefined, `no row for ${name}`);
+  return found;
+}
+
+/** What `pattern` captures from each line that matches it, which by default is each file row's class name. */
+function rowOrder(lines: string[], pattern = /^\| \[(\w+)\.java\]/): string[] {
+  return lines.flatMap((line) => line.match(pattern)?.[1] ?? []);
+}
+
+describe("parse", () => {
+  it("reads a report with one mutant", () => {
+    const mutations = parse(reportXml(mutationXml("SURVIVED", false)), PATH);
+
+    assert.deepEqual(mutations, [
+      {
+        mutatedClass: "org.example.Banner",
+        sourceFile: "Banner.java",
+        status: "SURVIVED",
+        detected: false,
+      },
+    ]);
+  });
+
+  it("reads no mutants from an empty report", () => {
+    assert.deepEqual(parse(reportXml(), PATH), []);
+    assert.deepEqual(parse('<mutations partial="true"/>', PATH), []);
+  });
+
+  for (const [description, xml] of [
+    [
+      "cut off inside a mutant",
+      reportXml(mutationXml("KILLED", true)).slice(0, 120),
+    ],
+    [
+      "cut off between mutants",
+      reportXml(mutationXml("KILLED", true)).replace("</mutations>", ""),
+    ],
+    ["empty", ""],
+    ["not XML", "oops"],
+  ]) {
+    it(`throws on a report that is ${description}`, () => {
+      assert.throws(
+        () => parse(xml, PATH),
+        (error: Error) => {
+          assert.ok(error.cause instanceof Error);
+          assert.equal(error.message, `${PATH}: ${error.cause.message}`);
+          return true;
+        },
+      );
+    });
+  }
+
+  for (const [description, xml, root] of [
+    [
+      "a foreign root with children",
+      "<testsuite><testcase/></testsuite>",
+      "testsuite",
+    ],
+    ["a self-closed foreign root", "<testsuite/>", "testsuite"],
+    [
+      "a foreign root after an XML declaration",
+      '<?xml version="1.0"?>\n<testsuite/>',
+      "testsuite",
+    ],
+    [
+      "a namespaced root",
+      '<ns:mutations xmlns:ns="urn:example"/>',
+      "ns:mutations",
+    ],
+  ]) {
+    it(`throws on ${description}`, () => {
+      assert.throws(() => parse(xml, PATH), {
+        message: `${PATH}: Not a PITest report: the root element is <${root}>, not <mutations>.`,
+      });
+    });
+  }
+
+  for (const [description, xml] of [
+    ["another top-level element", "<mutations/><testsuite/>"],
+    ["a second <mutations>", "<mutations/><mutations/>"],
+  ]) {
+    it(`throws on ${description}`, () => {
+      assert.throws(() => parse(xml, PATH), {
+        message: `${PATH}: Not a PITest report: <mutations> must be the only top-level element.`,
+      });
+    });
+  }
+
+  for (const [description, search, replacement, field] of [
+    [
+      "no mutatedClass",
+      /<mutatedClass>.*<\/mutatedClass>/,
+      "",
+      "<mutatedClass>",
+    ],
+    ["no sourceFile", /<sourceFile>.*<\/sourceFile>/, "", "<sourceFile>"],
+    ["no status", "status='KILLED'", "", "status attribute"],
+    ["no detected", "detected='true'", "", "detected attribute"],
+    ["a whitespace-only sourceFile", "Banner.java", "  ", "<sourceFile>"],
+    ["an empty status", "status='KILLED'", "status=''", "status attribute"],
+    [
+      "a repeated sourceFile",
+      "<sourceFile>",
+      "<sourceFile>Other.java</sourceFile><sourceFile>",
+      "<sourceFile>",
+    ],
+    [
+      "a mutatedClass with a child element",
+      "org.example.Banner",
+      "<name>org.example.Banner</name>",
+      "<mutatedClass>",
+    ],
+  ] as const) {
+    it(`throws on a mutant with ${description}`, () => {
+      assert.throws(() => parse(alteredXml(search, replacement), PATH), {
+        message: `${PATH}: Mutation 1 has no ${field}.`,
+      });
+    });
+  }
+
+  it("numbers a bad mutant by its position, counted from 1", () => {
+    const xml = reportXml(mutationXml("KILLED", true), "<mutation/>");
+
+    assert.throws(() => parse(xml, PATH), {
+      message: `${PATH}: Mutation 2 has no <mutatedClass>.`,
+    });
+  });
+});
+
+describe("tally", () => {
+  it("counts every detected status as killed", () => {
+    const statuses = [
+      "KILLED",
+      "TIMED_OUT",
+      "MEMORY_ERROR",
+      "RUN_ERROR",
+      "NON_VIABLE",
+    ];
+
+    const [counts] = tally(
+      parse(
+        reportXml(...statuses.map((status) => mutationXml(status, true))),
+        PATH,
+      ),
+      locate,
+    );
+
+    assert.equal(counts.killed, statuses.length);
+    assert.equal(counts.survived, 0);
+    assert.equal(counts.noCoverage, 0);
+  });
+
+  it("counts undetected mutants as no coverage or survived", () => {
+    const xml = reportXml(
+      mutationXml("NO_COVERAGE", false),
+      mutationXml("NO_COVERAGE", false),
+      mutationXml("SURVIVED", false),
+    );
+
+    const [counts] = tally(parse(xml, PATH), locate);
+
+    assert.equal(counts.killed, 0);
+    assert.equal(counts.survived, 1);
+    assert.equal(counts.noCoverage, 2);
+  });
+
+  it("attributes a nested class to its outer class's file", () => {
+    const files = tally(
+      [
+        mutation("org.example.Banner", "Banner.java"),
+        mutation("org.example.Banner$Segment", "Banner.java"),
+        mutation("org.example.Banner$1", "Banner.java"),
+      ],
+      locate,
+    );
+
+    assert.equal(files.length, 1);
+    assert.equal(files[0].source, "org/example/Banner.java");
+    assert.equal(files[0].path, "app/src/main/java/org/example/Banner.java");
+    assert.equal(files[0].killed, 3);
+  });
+
+  it("puts a default package class's file directly in the source root", () => {
+    const files = tally(
+      [mutation("Foo", "Foo.java"), mutation("Foo$Bar", "Foo.java")],
+      locate,
+    );
+
+    assert.deepEqual(
+      files.map(({ source, path }) => ({ source, path })),
+      [{ source: "Foo.java", path: "app/src/main/java/Foo.java" }],
+    );
+  });
+
+  it("keeps same-named files in different packages apart", () => {
+    const files = tally(
+      [
+        mutation("org.example.one.Plugin", "Plugin.java"),
+        mutation("org.example.two.Plugin", "Plugin.java"),
+      ],
+      locate,
+    );
+
+    assert.deepEqual(
+      files.map((counts) => counts.path),
+      [
+        "app/src/main/java/org/example/one/Plugin.java",
+        "app/src/main/java/org/example/two/Plugin.java",
+      ],
+    );
+  });
+
+  it("looks up each source file once, by its package path", () => {
+    const looked: string[] = [];
+
+    tally(
+      [
+        mutation("org.example.Banner", "Banner.java"),
+        mutation("Foo", "Foo.java"),
+        mutation("org.example.Banner$1", "Banner.java"),
+        mutation("Foo$Bar", "Foo.java"),
+      ],
+      (source) => {
+        looked.push(source);
+        return locate(source);
+      },
+    );
+
+    assert.deepEqual(looked, ["org/example/Banner.java", "Foo.java"]);
+  });
+
+  it("gives a source file that is not found no path", () => {
+    const files = tally(
+      [mutation("org.example.Banner", "Banner.java")],
+      () => null,
+    );
+
+    assert.deepEqual(files, [
+      {
+        source: "org/example/Banner.java",
+        path: null,
+        killed: 1,
+        survived: 0,
+        noCoverage: 0,
+      },
+    ]);
+  });
+});
+
+describe("linkTarget", () => {
+  const REPO = { owner: "octo-org", repo: "widgets" };
+
+  it("links at the pull request's head commit", () => {
+    const target = linkTarget("https://github.com", REPO, {
+      head: { sha: "head123" },
+    });
+
+    assert.equal(target.sha, "head123");
+  });
+
+  it("builds the repository URL on the given server", () => {
+    const target = linkTarget("https://ghe.example.com", REPO, {
+      head: { sha: "head123" },
+    });
+
+    assert.equal(
+      target.repositoryUrl,
+      "https://ghe.example.com/octo-org/widgets",
+    );
+  });
+
+  for (const [description, pullRequest] of [
+    ["no pull request", undefined],
+    ["a pull request without a head", {}],
+    ["a head without a SHA", { head: {} }],
+  ] as const) {
+    it(`throws on ${description}`, () => {
+      assert.throws(() => linkTarget("https://github.com", REPO, pullRequest), {
+        message: "The pull_request event payload has no head SHA.",
+      });
+    });
+  }
+});
+
+describe("render", () => {
+  it("returns null when there are no mutants", () => {
+    assert.equal(
+      render("https://github.com/owner/repository", "abc123", [], Infinity),
+      null,
+    );
+  });
+
+  it("totals every file in the overall row", () => {
+    const lines = renderLines(file("A.java", 3, 1, 2), file("B.java", 5, 1, 1));
+
+    assert.match(
+      row(lines, "All mutated classes"),
+      /\| 61\.5% \(8\/13\) \| 80\.0% \(8\/10\) \| 🍏 \|$/,
+    );
+  });
+
+  it("renders the full tables for several files", () => {
+    const markdown = render(
+      "https://github.com/owner/repository",
+      "abc123",
+      [
+        file("Untested.java", 0, 0, 3),
+        file("Beta.java", 8, 2),
+        file("Low.java", 1, 1),
+        file("Alpha.java", 4, 1, 1),
+      ],
+      Infinity,
+    );
+
+    assert.equal(
+      markdown,
+      [
+        "| Overall | Mutation coverage | Test strength | |",
+        "|:---|:---|:---|:---:|",
+        "| All mutated classes | 61.9% (13/21) | 76.4% (13/17) | 🍎 |",
+        "",
+        "| File | Mutation coverage | Test strength | |",
+        "|:---|:---|:---|:---:|",
+        "| [Alpha.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Alpha.java) | 66.6% (4/6) | 80.0% (4/5) | 🍏 |",
+        "| [Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java) | 80.0% (8/10) | 80.0% (8/10) | 🍏 |",
+        "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% (1/2) | 50.0% (1/2) | 🍎 |",
+        "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | n/a (0/0) | 🍎 |",
+      ].join("\n"),
+    );
+  });
+
+  it("links each file at the commit", () => {
+    const lines = renderLines(file("A.java", 1, 0));
+
+    assert.ok(
+      row(lines, "[A.java]").includes(
+        "(https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/A.java)",
+      ),
+    );
+  });
+
+  it("percent-encodes each segment of a linked path", () => {
+    const lines = renderLines({
+      source: "org/example/A.java",
+      path: "my module/#1?/(a)/b)/org/example/A.java",
+      killed: 1,
+      survived: 0,
+      noCoverage: 0,
+    });
+
+    assert.ok(
+      row(lines, "[A.java]").includes(
+        "(https://github.com/owner/repository/blob/abc123/my%20module/%231%3F/%28a%29/b%29/org/example/A.java)",
+      ),
+    );
+  });
+
+  it("passes a file at 80% and fails one just below", () => {
+    const lines = renderLines(
+      file("At.java", 4, 1),
+      file("Below.java", 799, 201),
+    );
+
+    assert.match(row(lines, "[At.java]"), /\| 80\.0% \(4\/5\) \| 🍏 \|$/);
+    assert.match(
+      row(lines, "[Below.java]"),
+      /\| 79\.9% \(799\/1000\) \| 🍎 \|$/,
+    );
+  });
+
+  it("rounds a strength just under 80% down, so it never shows as passing", () => {
+    const lines = renderLines(file("A.java", 7999, 2001));
+
+    assert.match(row(lines, "[A.java]"), /\| 79\.9% \(7999\/10000\) \| 🍎 \|$/);
+  });
+
+  it("keeps a percentage that is exact at one decimal place", () => {
+    // (11 / 1000) * 1000 is exact, but (11 / 1000) * 100 * 10 falls just under 11.
+    const lines = renderLines(file("A.java", 11, 989));
+
+    assert.match(row(lines, "[A.java]"), /\| 1\.1% \(11\/1000\) \| 🍎 \|$/);
+  });
+
+  it("leaves mutants without coverage out of test strength", () => {
+    const lines = renderLines(file("A.java", 1, 0, 9));
+
+    assert.match(
+      row(lines, "[A.java]"),
+      /\| 10\.0% \(1\/10\) \| 100\.0% \(1\/1\) \| 🍏 \|$/,
+    );
+  });
+
+  it("shows n/a and fails a file with no covered mutants", () => {
+    const lines = renderLines(file("A.java", 0, 0, 3));
+
+    assert.match(
+      row(lines, "[A.java]"),
+      /\| 0\.0% \(0\/3\) \| n\/a \(0\/0\) \| 🍎 \|$/,
+    );
+  });
+
+  it("sorts files by test strength, highest first, then by name", () => {
+    const lines = renderLines(
+      file("Low.java", 1, 3),
+      file("Beta.java", 4, 1),
+      file("High.java", 9, 0),
+      file("Alpha.java", 8, 2),
+    );
+
+    assert.deepEqual(rowOrder(lines), ["High", "Alpha", "Beta", "Low"]);
+  });
+
+  it("puts files with no covered mutants last, by name", () => {
+    const lines = renderLines(
+      file("Zero.java", 0, 1),
+      file("NoneB.java", 0, 0, 2),
+      file("NoneA.java", 0, 0, 1),
+    );
+
+    assert.deepEqual(rowOrder(lines), ["Zero", "NoneA", "NoneB"]);
+  });
+
+  it("orders same-named files by their full path", () => {
+    const counts = { killed: 1, survived: 0, noCoverage: 0 };
+
+    const lines = renderLines(
+      {
+        source: "org/zeta/Foo.java",
+        path: "app/src/main/java/org/zeta/Foo.java",
+        ...counts,
+      },
+      {
+        source: "org/alpha/Foo.java",
+        path: "app/src/main/java/org/alpha/Foo.java",
+        ...counts,
+      },
+    );
+
+    assert.deepEqual(rowOrder(lines, /org\/(\w+)\/Foo\.java\)/), [
+      "alpha",
+      "zeta",
+    ]);
+  });
+
+  it("shows a file without a path as its package path, unlinked", () => {
+    const lines = renderLines({
+      source: "org/example/Banner.java",
+      path: null,
+      killed: 1,
+      survived: 0,
+      noCoverage: 0,
+    });
+
+    assert.equal(
+      row(lines, "Banner.java"),
+      "| org/example/Banner.java | 100.0% (1/1) | 100.0% (1/1) | 🍏 |",
+    );
+  });
+
+  it("orders tied linked and unlinked files by name, then package path, then path", () => {
+    const counts = { killed: 1, survived: 0, noCoverage: 0 };
+    const at = (source: string, path: string | null): FileCounts => ({
+      source,
+      path,
+      ...counts,
+    });
+
+    const lines = renderLines(
+      at("Acme/Zed.java", null),
+      at("org/zeta/Beta.java", "app/src/main/java/org/zeta/Beta.java"),
+      at("org/example/Beta.java", null),
+      at("org/example/Beta.java", "lib/src/main/java/org/example/Beta.java"),
+      at("org/example/Beta.java", "app/src/main/java/org/example/Beta.java"),
+    );
+
+    // Each file row's first cell, which has no spaces.
+    assert.deepEqual(rowOrder(lines, /^\| (\S+) \| \d/), [
+      "[Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java)",
+      "[Beta.java](https://github.com/owner/repository/blob/abc123/lib/src/main/java/org/example/Beta.java)",
+      "org/example/Beta.java",
+      "[Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/zeta/Beta.java)",
+      "Acme/Zed.java",
+    ]);
+  });
+});
+
+describe("render within a length limit", () => {
+  const OVERALL = [
+    "| Overall | Mutation coverage | Test strength | |",
+    "|:---|:---|:---|:---:|",
+    "| All mutated classes | 70.0% (14/20) | 82.3% (14/17) | 🍏 |",
+  ];
+  const FILE_HEADER = [
+    "| File | Mutation coverage | Test strength | |",
+    "|:---|:---|:---|:---:|",
+  ];
+  const HIGH =
+    "| [High.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/High.java) | 90.0% (9/10) | 90.0% (9/10) | 🍏 |";
+  const MIDDLE =
+    "| [Middle.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Middle.java) | 80.0% (4/5) | 80.0% (4/5) | 🍏 |";
+  const LOW =
+    "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% (1/2) | 50.0% (1/2) | 🍎 |";
+  const UNTESTED =
+    "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | n/a (0/0) | 🍎 |";
+  const TWO_OMITTED = [
+    ...OVERALL,
+    "",
+    "2 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+    "",
+    ...FILE_HEADER,
+    LOW,
+    UNTESTED,
+  ].join("\n");
+
+  function renderWithin(maxLength: number): string {
+    const markdown = render(
+      "https://github.com/owner/repository",
+      "abc123",
+      [
+        file("Low.java", 1, 1),
+        file("Untested.java", 0, 0, 3),
+        file("High.java", 9, 1),
+        file("Middle.java", 4, 1),
+      ],
+      maxLength,
+    );
+    assert.ok(markdown !== null);
+    return markdown;
+  }
+
+  it("keeps every row when the full output fits exactly", () => {
+    const expected = [
+      ...OVERALL,
+      "",
+      ...FILE_HEADER,
+      HIGH,
+      MIDDLE,
+      LOW,
+      UNTESTED,
+    ].join("\n");
+
+    assert.equal(renderWithin(expected.length), expected);
+  });
+
+  it("leaves rows off the top and says how many", () => {
+    assert.equal(renderWithin(TWO_OMITTED.length), TWO_OMITTED);
+  });
+
+  it("leaves off another row when one character over", () => {
+    const limit = TWO_OMITTED.length - 1;
+
+    const markdown = renderWithin(limit);
+
+    assert.deepEqual(rowOrder(markdown.split("\n")), ["Untested"]);
+    assert.ok(markdown.length <= limit);
+  });
+
+  it("words the line for a single omitted file", () => {
+    const expected = [
+      ...OVERALL,
+      "",
+      "One file with the highest test strength is not shown, to keep the comment within GitHub's size limit.",
+      "",
+      ...FILE_HEADER,
+      MIDDLE,
+      LOW,
+      UNTESTED,
+    ].join("\n");
+
+    assert.equal(renderWithin(expected.length), expected);
+  });
+
+  it("keeps a file with no covered mutants longest", () => {
+    const expected = [
+      ...OVERALL,
+      "",
+      "3 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+      "",
+      ...FILE_HEADER,
+      UNTESTED,
+    ].join("\n");
+
+    assert.equal(renderWithin(expected.length), expected);
+  });
+
+  it("leaves out the file table when no row fits", () => {
+    const expected = [
+      ...OVERALL,
+      "",
+      "4 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+    ].join("\n");
+
+    assert.equal(renderWithin(0), expected);
+  });
+});

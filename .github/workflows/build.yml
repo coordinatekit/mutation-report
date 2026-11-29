@@ -1,0 +1,97 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "test/**"
+      - "action.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "dist/**"
+      - ".github/workflows/build.yml"
+      - ".github/workflows/smoke.yml"
+  pull_request:
+    paths:
+      - "dist/**"
+      - "src/**"
+      - "test/**"
+      - "action.yml"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - ".github/workflows/build.yml"
+      - ".github/workflows/smoke.yml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm run test:coverage
+
+      # A fork's token cannot comment, so coverage is reported only on same-repo pull requests.
+      - name: Install lcov
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lcov
+          lcov --version
+
+      - name: Comment coverage
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: zgosalvez/github-actions-report-lcov@7e6043a0e3ae37bc6e45291401ddea852fc750e5 # v7.2.3
+        with:
+          coverage-files: coverage/lcov.info
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          update-comment: true
+
+      - name: Build
+        run: npm run build
+
+      # The action runs the committed bundle, so it has to match the sources.
+      - name: Check bundle
+        run: |
+          if [ -n "$(git status --porcelain -- dist/)" ]; then
+            echo "::error::dist/ is out of date. Run npm run build and commit the result."
+            git diff --stat dist/
+            exit 1
+          fi
+
+  # A fork's token cannot comment, so the smoke test runs only on same-repo pull requests.
+  smoke:
+    needs: build
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/smoke.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha }}
