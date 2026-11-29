@@ -9,6 +9,11 @@ repos:
       - id: mixed-line-ending
       - id: trailing-whitespace
         exclude: ^dist/
+  - repo: https://github.com/rbubley/mirrors-prettier
+    rev: v3.10.1
+    hooks:
+      - id: prettier
+        stages: [pre-commit]
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: 0.39.0
     hooks:
@@ -38,12 +43,6 @@ repos:
         args: [--strict]
   - repo: local
     hooks:
-      - id: prettier
-        name: prettier
-        entry: prettier --write --ignore-unknown
-        language: node
-        additional_dependencies: ["prettier@3.7.4"]
-        stages: [pre-commit]
       - id: build-dist
         name: build-dist
         entry: npm run build
