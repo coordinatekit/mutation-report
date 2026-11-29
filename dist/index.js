@@ -20233,7 +20233,7 @@ var Summary = class {
    */
   addTable(rows) {
     const tableBody = rows.map((row) => {
-      const cells2 = row.map((cell) => {
+      const cells = row.map((cell) => {
         if (typeof cell === "string") {
           return this.wrap("td", cell);
         }
@@ -20242,7 +20242,7 @@ var Summary = class {
         const attrs = Object.assign(Object.assign({}, colspan && { colspan }), rowspan && { rowspan });
         return this.wrap(tag, data, attrs);
       }).join("");
-      return this.wrap("tr", cells2);
+      return this.wrap("tr", cells);
     }).join("");
     const element = this.wrap("table", tableBody);
     return this.addRaw(element).addEOL();
@@ -28850,17 +28850,70 @@ var XMLParser = class {
   }
 };
 
+// src/compare.ts
+function coverage(counts) {
+  return {
+    numerator: counts.killed,
+    denominator: counts.killed + counts.survived + counts.noCoverage
+  };
+}
+function strength(counts) {
+  return {
+    numerator: counts.killed,
+    denominator: counts.killed + counts.survived
+  };
+}
+function plainRows(files) {
+  return files.map((file) => ({
+    label: { kind: "file", source: file.source, path: file.path },
+    current: sum([file]),
+    reference: null
+  }));
+}
+function overall(rows, compared) {
+  return {
+    label: { kind: "overall" },
+    current: sum(rows.map((row) => row.current)),
+    reference: compared ? sum(rows.flatMap((row) => row.reference ?? [])) : null
+  };
+}
+function sum(counts) {
+  const total = { killed: 0, survived: 0, noCoverage: 0 };
+  for (const each of counts) {
+    total.killed += each.killed;
+    total.survived += each.survived;
+    total.noCoverage += each.noCoverage;
+  }
+  return total;
+}
+
 // src/report.ts
 var THRESHOLD = 0.8;
-var LEGEND = `<details>
-<summary>About these numbers</summary>
-
-- **Mutation coverage**: the share of all mutants that the tests killed.
-- **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
-- \u{1F34F} means a test strength of ${THRESHOLD * 100}% or more. \u{1F34E} means less than ${THRESHOLD * 100}%, or no mutant was reached.
-- Killed mutants include those that timed out or caused an error, as PITest counts them.
-
-</details>`;
+var COVERAGE_LINE = "**Mutation coverage**: the share of all mutants that the tests killed.";
+var STRENGTH_LINE = "**Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.";
+var KILLED_LINE = "Killed mutants include those that timed out or caused an error, as PITest counts them.";
+var PLAIN = {
+  columns: [
+    {
+      header: "Mutation coverage",
+      align: "left",
+      cell: (row) => fraction(coverage(row.current))
+    },
+    {
+      header: "Test strength",
+      align: "left",
+      cell: (row) => fraction(strength(row.current))
+    },
+    { header: "", align: "center", cell: (row) => mark(strength(row.current)) }
+  ],
+  legend: [
+    COVERAGE_LINE,
+    STRENGTH_LINE,
+    `\u{1F34F} means a test strength of ${THRESHOLD * 100}% or more. \u{1F34E} means less than ${THRESHOLD * 100}%, or no mutant was reached.`,
+    KILLED_LINE
+  ]
+};
+var ALIGNMENT = { left: ":---", right: "---:", center: ":---:" };
 var parser = new XMLParser({
   ignoreAttributes: false,
   isArray: (name) => name === "mutation",
@@ -28945,50 +28998,56 @@ function render(repositoryUrl, sha, files, maxLength) {
   if (files.length === 0) {
     return null;
   }
-  const total = { killed: 0, survived: 0, noCoverage: 0 };
-  for (const file of files) {
-    total.killed += file.killed;
-    total.survived += file.survived;
-    total.noCoverage += file.noCoverage;
-  }
-  const rows = files.toSorted(byStrengthThenName).map((file) => {
-    const shown = file.path === null ? file.source : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${encodePath(file.path)})`;
-    return `| ${shown} | ${cells(file)} |`;
-  });
-  const overall = `${tableHeader("Overall")}
-| All mutated classes | ${cells(total)} |`;
-  return fit(overall, rows, maxLength);
+  const layout = PLAIN;
+  const fileRows = plainRows(files);
+  const link = (path) => `${repositoryUrl}/blob/${sha}/${encodePath(path)}`;
+  const summary2 = [
+    tableHeader("Overall", layout.columns),
+    tableRow(overall(fileRows, false), layout.columns, link)
+  ].join("\n");
+  const rows = fileRows.toSorted(byStrengthThenName).map((row) => tableRow(row, layout.columns, link));
+  return fit(summary2, rows, layout, maxLength);
 }
-function fit(overall, rows, maxLength) {
+function fit(summary2, rows, layout, maxLength) {
+  const fileHeader = tableHeader("File", layout.columns);
   const tail = `
 
-${LEGEND}`;
-  let rowsLength = rows.reduce((sum, row) => sum + row.length + 1, 0);
+${legend(layout.legend)}`;
+  let rowsLength = rows.reduce((sum2, row) => sum2 + row.length + 1, 0);
   for (let dropped = 0; dropped < rows.length; dropped++) {
-    const above = dropped === 0 ? [overall] : [overall, omittedLine(dropped)];
-    const top = [...above, tableHeader("File")].join("\n\n");
+    const above = dropped === 0 ? [summary2] : [summary2, omittedLine(dropped)];
+    const top = [...above, fileHeader].join("\n\n");
     if (top.length + rowsLength + tail.length <= maxLength) {
       return [top, ...rows.slice(dropped)].join("\n") + tail;
     }
     rowsLength -= rows[dropped].length + 1;
   }
-  return `${overall}
+  return `${summary2}
 
 ${omittedLine(rows.length)}${tail}`;
+}
+function legend(lines) {
+  const bullets = lines.map((line) => `- ${line}`).join("\n");
+  return `<details>
+<summary>About these numbers</summary>
+
+${bullets}
+
+</details>`;
 }
 function omittedLine(count) {
   const subject = count === 1 ? "One file with the highest test strength is" : `${count} files with the highest test strength are`;
   return `${subject} not shown, to keep the comment within GitHub's size limit.`;
 }
 function byStrengthThenName(first, second) {
-  const a = strength(first);
-  const b = strength(second);
+  const a = share(strength(first.current));
+  const b = share(strength(second.current));
   if (a !== b) {
     if (a === null) return 1;
     if (b === null) return -1;
     return b - a;
   }
-  return compare(fileName(first.source), fileName(second.source)) || compare(first.source, second.source) || comparePaths(first.path, second.path);
+  return compare(fileName(first.label.source), fileName(second.label.source)) || compare(first.label.source, second.label.source) || comparePaths(first.label.path, second.label.path);
 }
 function comparePaths(first, second) {
   if (first === null || second === null) {
@@ -29005,24 +29064,39 @@ function encodePath(path) {
 function fileName(path) {
   return path.slice(path.lastIndexOf("/") + 1);
 }
-function strength(counts) {
-  const covered = counts.killed + counts.survived;
-  return covered === 0 ? null : counts.killed / covered;
+function share({ numerator, denominator }) {
+  return denominator === 0 ? null : numerator / denominator;
 }
-function cells(counts) {
-  const covered = counts.killed + counts.survived;
-  const coverage = fraction(counts.killed, covered + counts.noCoverage);
-  const ratio = strength(counts);
-  const mark = ratio !== null && ratio >= THRESHOLD ? "\u{1F34F}" : "\u{1F34E}";
-  return `${coverage} | ${fraction(counts.killed, covered)} | ${mark}`;
+function mark(ratio) {
+  const value = share(ratio);
+  return value !== null && value >= THRESHOLD ? "\u{1F34F}" : "\u{1F34E}";
 }
-function fraction(numerator, denominator) {
-  const shown = denominator === 0 ? "n/a" : `${(Math.floor(numerator * 1e3 / denominator) / 10).toFixed(1)}%`;
-  return `${shown} (${numerator}/${denominator})`;
+function percent({ numerator, denominator }) {
+  return denominator === 0 ? "n/a" : `${(Math.floor(numerator * 1e3 / denominator) / 10).toFixed(1)}%`;
 }
-function tableHeader(first) {
-  return `| ${first} | Mutation coverage | Test strength | |
-|:---|:---|:---|:---:|`;
+function fraction(ratio) {
+  return `${percent(ratio)} (${ratio.numerator}/${ratio.denominator})`;
+}
+function tableHeader(first, columns) {
+  const headers = tableLine([first, ...columns.map((column) => column.header)]);
+  const alignments = columns.map((column) => ALIGNMENT[column.align]);
+  return `${headers}
+|${[ALIGNMENT.left, ...alignments].join("|")}|`;
+}
+function tableRow(row, columns, link) {
+  return tableLine([
+    labelCell(row.label, link),
+    ...columns.map((column) => column.cell(row))
+  ]);
+}
+function labelCell(label, link) {
+  if (label.kind === "overall") {
+    return "All mutated classes";
+  }
+  return label.path === null ? label.source : `[${fileName(label.source)}](${link(label.path)})`;
+}
+function tableLine(cells) {
+  return `|${cells.map((cell) => cell === "" ? " |" : ` ${cell} |`).join("")}`;
 }
 
 // src/sources.ts
