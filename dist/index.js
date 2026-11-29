@@ -24553,7 +24553,7 @@ function marker(header) {
   return `<!-- mutation-report ${header} -->`;
 }
 function heading(header) {
-  return header === "pitest" ? "## Mutation Testing" : `## Mutation Testing (${header})`;
+  return header === "pitest" ? "### Mutation Testing" : `### Mutation Testing (${header})`;
 }
 function assemble(header, body) {
   return `${heading(header)}

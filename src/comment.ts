@@ -48,8 +48,8 @@ export function marker(header: string): string {
 /** The visible heading of the comment for `header`, which leaves out the default `pitest`. */
 function heading(header: string): string {
   return header === "pitest"
-    ? "## Mutation Testing"
-    : `## Mutation Testing (${header})`;
+    ? "### Mutation Testing"
+    : `### Mutation Testing (${header})`;
 }
 
 function assemble(header: string, body: string): string {

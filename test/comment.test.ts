@@ -114,7 +114,7 @@ describe("upsert", () => {
 
     assert.equal(outcome, "created");
     assert.deepEqual(client.created, [
-      `## Mutation Testing\n\ntables\n${MARKER}`,
+      `### Mutation Testing\n\ntables\n${MARKER}`,
     ]);
     assert.deepEqual(client.updated, []);
   });
@@ -125,7 +125,7 @@ describe("upsert", () => {
     await upsert(client, "pitest-nightly", "tables");
 
     assert.deepEqual(client.created, [
-      "## Mutation Testing (pitest-nightly)\n\ntables\n<!-- mutation-report pitest-nightly -->",
+      "### Mutation Testing (pitest-nightly)\n\ntables\n<!-- mutation-report pitest-nightly -->",
     ]);
   });
 
@@ -136,7 +136,7 @@ describe("upsert", () => {
 
     assert.equal(outcome, "updated");
     assert.deepEqual(client.updated, [
-      { id: 7, body: `## Mutation Testing\n\ntables\n${MARKER}` },
+      { id: 7, body: `### Mutation Testing\n\ntables\n${MARKER}` },
     ]);
     assert.deepEqual(client.created, []);
   });
@@ -194,7 +194,7 @@ describe("upsert", () => {
     assert.deepEqual(client.updated, [
       {
         id: 7,
-        body: `## Mutation Testing\n\nNothing to report for the latest push.\n${MARKER}`,
+        body: `### Mutation Testing\n\nNothing to report for the latest push.\n${MARKER}`,
       },
     ]);
   });
