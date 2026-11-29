@@ -96,12 +96,14 @@ interface Layout {
   legend: string[];
 }
 
-/** How `render` formats a comment. */
+/** How `render` formats the report. */
 export interface RenderOptions {
   /** The lowest mutation coverage, as a percentage from 0 to 100, that gets 🟢. */
   threshold: number;
-  /** The longest the comment can be, in characters. */
+  /** The longest the report can be, in characters. */
   maxLength: number;
+  /** What the comparison legend calls the source of the current results, as in "this run's value". */
+  subject: "pull request" | "run";
 }
 
 /** The legend line that explains the circle, given the `threshold` as a percentage. */
@@ -121,7 +123,10 @@ function plainLayout(threshold: number): Layout {
   };
 }
 
-function comparisonLayout(threshold: number): Layout {
+function comparisonLayout(
+  threshold: number,
+  subject: RenderOptions["subject"],
+): Layout {
   return {
     columns: [
       ...comparisonColumns("Mutation coverage", coverage, threshold),
@@ -130,10 +135,10 @@ function comparisonLayout(threshold: number): Layout {
     legend: [
       COVERAGE_LINE,
       STRENGTH_LINE,
-      `${circleLine(threshold)} In a comparison, the circle judges this pull request's value.`,
-      "`80.0% → 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
+      `${circleLine(threshold)} In a comparison, the circle judges this ${subject}'s value.`,
+      `\`80.0% → 90.0%\` shows the reference reports' value, then this ${subject}'s. A file not in the reference shows only its own value.`,
       "**Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
-      "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
+      `The overall row's reference value counts only the files in this ${subject}'s results, so it can differ from the reference reports' own total.`,
       KILLED_LINE,
     ],
   };
@@ -243,20 +248,27 @@ export function tally(mutations: Mutation[], locate: Locate): FileCounts[] {
 }
 
 /**
- * The repository URL and commit that `render` links files at. The commit is the pull request's head, because the
- * event's own SHA is a merge commit that GitHub can discard.
+ * The repository URL and commit that `render` links files at. With a `pullRequest` payload, the commit is the pull
+ * request's head, because a `pull_request` event's own SHA is a merge commit that GitHub can discard. Without one, the
+ * commit is `sha`, the event's own.
+ *
+ * @throws Error if there is a `pullRequest` payload without a head SHA.
  */
 export function linkTarget(
   serverUrl: string,
   repo: { owner: string; repo: string },
   pullRequest:
     { head?: { sha?: string }; [field: string]: unknown } | undefined,
+  sha: string,
 ): { repositoryUrl: string; sha: string } {
-  const sha = pullRequest?.head?.sha;
-  if (sha === undefined) {
+  const commit = pullRequest === undefined ? sha : pullRequest.head?.sha;
+  if (commit === undefined) {
     throw new Error("The pull_request event payload has no head SHA.");
   }
-  return { repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`, sha };
+  return {
+    repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`,
+    sha: commit,
+  };
 }
 
 /** Why there is no comparison when the reference reports matching `pattern` hold no mutants. */
@@ -285,8 +297,8 @@ export function parseThreshold(input: string): number {
  * compare the files with it, joined as `compareTo` describes. With an `empty` one, there is no comparison, and a line
  * under the overall table says why.
  *
- * The Mutation coverage cell starts with 🟢 when this pull request's coverage is at least `options.threshold`, and with
- * 🔴 otherwise.
+ * The Mutation coverage cell starts with 🟢 when the coverage in `files` is at least `options.threshold`, and with 🔴
+ * otherwise. The legend of a comparison calls `files` this `options.subject`'s results.
  *
  * To fit within `options.maxLength`, it leaves out as few file rows as it can from the top of the table and adds a line
  * between the two tables saying how many. It omits the file table if no row remains. The overall row counts every file
@@ -306,7 +318,7 @@ export function render(
   }
   const compared = reference.kind === "files";
   const layout = compared
-    ? comparisonLayout(options.threshold)
+    ? comparisonLayout(options.threshold, options.subject)
     : plainLayout(options.threshold);
   const fileRows = compared
     ? compareTo(files, reference.files)
@@ -360,7 +372,7 @@ function omittedLine(count: number): string {
     count === 1
       ? "One file with the highest test strength is"
       : `${count} files with the highest test strength are`;
-  return `${subject} not shown, to keep the comment within GitHub's size limit.`;
+  return `${subject} not shown, to keep the report within GitHub's size limit.`;
 }
 
 function byStrengthThenName(first: FileRow, second: FileRow): number {

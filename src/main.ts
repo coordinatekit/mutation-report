@@ -16,9 +16,9 @@
 import * as core from "@actions/core";
 import { context, getOctokit } from "@actions/github";
 
-import { bodyLimit, upsert } from "./comment.ts";
 import { overlapMessage, overlappingReports, readReports } from "./gather.ts";
-import { commentClient } from "./github.ts";
+import { commentClient, upsertComment } from "./github.ts";
+import { bodyLimit, summaryText } from "./output.ts";
 import {
   emptyReferenceNote,
   linkTarget,
@@ -31,10 +31,7 @@ import {
 import { listTrackedFiles, sourceLocator } from "./sources.ts";
 
 async function run(): Promise<void> {
-  if (context.eventName !== "pull_request") {
-    core.setFailed("mutation-report runs only on pull_request events.");
-    return;
-  }
+  const pullRequest = context.eventName === "pull_request";
   const pattern = core.getInput("reports", { required: true });
   const referencePattern = core.getInput("reference-reports");
   const header = core.getInput("header", { required: true });
@@ -91,18 +88,33 @@ async function run(): Promise<void> {
     context.serverUrl,
     context.repo,
     context.payload.pull_request,
+    context.sha,
   );
   const body = render(repositoryUrl, sha, files, reference, {
     threshold,
     maxLength: bodyLimit(header),
+    subject: pullRequest ? "pull request" : "run",
   });
 
-  const outcome = await upsert(
-    commentClient(getOctokit(token), context.issue),
-    header,
-    body,
-  );
-  core.info(`Read ${read}; comment ${outcome}.`);
+  // The summary goes first, so a fork pull request whose comment fails still shows its results.
+  let results = `Read ${read}`;
+  try {
+    await core.summary.addRaw(summaryText(header, body, pattern)).write();
+    results += "; job summary written";
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    core.notice(`The job summary was not written: ${message}`);
+    results += "; job summary not written";
+  }
+  if (pullRequest) {
+    const outcome = await upsertComment(
+      commentClient(getOctokit(token), context.issue),
+      header,
+      body,
+    );
+    results += `; comment ${outcome}`;
+  }
+  core.info(`${results}.`);
 }
 
 try {

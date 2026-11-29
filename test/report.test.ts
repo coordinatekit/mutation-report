@@ -104,7 +104,7 @@ function renderComment(
     "abc123",
     files,
     reference,
-    { threshold, maxLength },
+    { threshold, maxLength, subject: "pull request" },
   );
 }
 
@@ -363,17 +363,34 @@ describe("linkTarget", () => {
   const REPO = { owner: "octo-org", repo: "widgets" };
 
   it("links at the pull request's head commit", () => {
-    const target = linkTarget("https://github.com", REPO, {
-      head: { sha: "head123" },
-    });
+    const target = linkTarget(
+      "https://github.com",
+      REPO,
+      { head: { sha: "head123" } },
+      "event456",
+    );
 
     assert.equal(target.sha, "head123");
   });
 
+  it("links at the event's commit without a pull request", () => {
+    const target = linkTarget(
+      "https://github.com",
+      REPO,
+      undefined,
+      "event456",
+    );
+
+    assert.equal(target.sha, "event456");
+  });
+
   it("builds the repository URL on the given server", () => {
-    const target = linkTarget("https://ghe.example.com", REPO, {
-      head: { sha: "head123" },
-    });
+    const target = linkTarget(
+      "https://ghe.example.com",
+      REPO,
+      { head: { sha: "head123" } },
+      "event456",
+    );
 
     assert.equal(
       target.repositoryUrl,
@@ -382,14 +399,14 @@ describe("linkTarget", () => {
   });
 
   for (const [description, pullRequest] of [
-    ["no pull request", undefined],
     ["a pull request without a head", {}],
     ["a head without a SHA", { head: {} }],
   ] as const) {
     it(`throws on ${description}`, () => {
-      assert.throws(() => linkTarget("https://github.com", REPO, pullRequest), {
-        message: "The pull_request event payload has no head SHA.",
-      });
+      assert.throws(
+        () => linkTarget("https://github.com", REPO, pullRequest, "event456"),
+        { message: "The pull_request event payload has no head SHA." },
+      );
     });
   }
 });
@@ -675,7 +692,7 @@ describe("render within a length limit", () => {
   const TWO_OMITTED = [
     ...OVERALL,
     "",
-    "2 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+    "2 files with the highest test strength are not shown, to keep the report within GitHub's size limit.",
     "",
     ...FILE_HEADER,
     LOW,
@@ -727,7 +744,7 @@ describe("render within a length limit", () => {
     const expected = [
       ...OVERALL,
       "",
-      "One file with the highest test strength is not shown, to keep the comment within GitHub's size limit.",
+      "One file with the highest test strength is not shown, to keep the report within GitHub's size limit.",
       "",
       ...FILE_HEADER,
       MIDDLE,
@@ -744,7 +761,7 @@ describe("render within a length limit", () => {
     const expected = [
       ...OVERALL,
       "",
-      "3 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+      "3 files with the highest test strength are not shown, to keep the report within GitHub's size limit.",
       "",
       ...FILE_HEADER,
       UNTESTED,
@@ -759,7 +776,7 @@ describe("render within a length limit", () => {
     const expected = [
       ...OVERALL,
       "",
-      "4 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+      "4 files with the highest test strength are not shown, to keep the report within GitHub's size limit.",
       "",
       LEGEND,
     ].join("\n");
@@ -814,6 +831,22 @@ describe("render with a reference", () => {
         COMPARISON_LEGEND,
       ].join("\n"),
     );
+  });
+
+  it("calls the results this run's in the legend when the subject is a run", () => {
+    const markdown = render(
+      "https://github.com/owner/repository",
+      "abc123",
+      [file("A.java", 9, 1)],
+      { kind: "files", files: [file("A.java", 8, 2)] },
+      { threshold: 80, maxLength: Infinity, subject: "run" },
+    )!;
+
+    const legend = COMPARISON_LEGEND.replaceAll(
+      "this pull request's",
+      "this run's",
+    );
+    assert.ok(markdown.endsWith(`\n\n${legend}`), markdown);
   });
 
   it("marks a rise with an up arrow and a plus sign", () => {
@@ -923,7 +956,7 @@ describe("render with a reference", () => {
       "|:---|---:|:---|---:|:---|",
       "| All mutated classes | 76.4% → 🔴 70.0% (14/20) | ⬇️ -6.5 | 76.4% → 82.3% (14/17) | ⬆️ +5.9 |",
       "",
-      "2 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+      "2 files with the highest test strength are not shown, to keep the report within GitHub's size limit.",
       "",
       "| File | Mutation coverage | Change | Test strength | Change |",
       "|:---|---:|:---|---:|:---|",
@@ -994,7 +1027,7 @@ describe("render with a reference", () => {
   it("counts the note toward the length limit, above the omitted line", () => {
     const expected = [
       ...NOTED_OVERALL,
-      "One file with the highest test strength is not shown, to keep the comment within GitHub's size limit.",
+      "One file with the highest test strength is not shown, to keep the report within GitHub's size limit.",
       "",
       "| File | Mutation coverage | Test strength |",
       "|:---|:---|:---|",
@@ -1014,7 +1047,7 @@ describe("render with a reference", () => {
   it("keeps the note when no row fits", () => {
     const expected = [
       ...NOTED_OVERALL,
-      "2 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+      "2 files with the highest test strength are not shown, to keep the report within GitHub's size limit.",
       "",
       LEGEND,
     ].join("\n");
