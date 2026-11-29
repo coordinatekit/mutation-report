@@ -62,7 +62,7 @@ jobs:
           # (0 of 1 killed).
           body=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- mutation-report smoke -->"))) | .body')
-          for expected in "## Mutation Testing (smoke)" "[report.ts](" "| 0.0% (0/1) | 0.0% (0/1) |"; do
+          for expected in "## Mutation Testing (smoke)" "[report.ts](" "| 🔴 0.0% (0/1) | 0.0% (0/1) |"; do
             if ! grep -qF -- "$expected" <<<"$body"; then
               echo "::error::smoke: the comment does not contain: $expected"
               exit 1
@@ -95,7 +95,7 @@ jobs:
         run: |
           body=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- mutation-report smoke -->"))) | .body')
-          for expected in "100.0% → 0.0% (0/1)" "⬇️ -100.0"; do
+          for expected in "100.0% → 🔴 0.0% (0/1)" "⬇️ -100.0"; do
             if ! grep -qF -- "$expected" <<<"$body"; then
               echo "::error::smoke: the comment does not contain: $expected"
               exit 1
