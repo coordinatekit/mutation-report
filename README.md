@@ -68,4 +68,4 @@ npm test
 npm run build
 ```
 
-On a pull request, and on each push to `main`, the `Build` workflow rebuilds `dist/` and fails if the committed bundle differs. To keep the bundle current locally, run `pre-commit install` once per clone. A hook then rebuilds `dist/` on each commit that changes the sources, `dist/`, or the package or TypeScript configuration.
+On a pull request, and on each push to `main`, the `Build` workflow rebuilds `dist/` and fails if the committed bundle differs. To keep the bundle current locally, run `pre-commit install` once per clone. A hook then rebuilds `dist/` on each commit that changes the sources, `dist/`, or the package or TypeScript configuration. The hook cannot add the rebuilt bundle to the commit. When it changes `dist/index.js`, pre-commit aborts the commit, so stage the bundle with `git add dist/` and commit again.

@@ -9,7 +9,7 @@ npm run typecheck
 npm run build                   # rewrites the committed dist/index.js
 ```
 
-Run `pre-commit install` once per clone. The hooks format files with prettier, check them, and enforce Conventional Commits on the commit message. They also rebuild `dist/` when a commit changes the sources, `dist/`, or the package or TypeScript configuration, so the bundle is committed with the edit.
+Run `pre-commit install` once per clone. The hooks format files with prettier, check them, and enforce Conventional Commits on the commit message. They also rebuild `dist/` when a commit changes the sources, `dist/`, or the package or TypeScript configuration. A rebuild that changes `dist/index.js` makes pre-commit abort the commit, so stage `dist/` and commit again.
 
 ## CI
 

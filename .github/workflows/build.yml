@@ -79,7 +79,7 @@ jobs:
       # The action runs the committed bundle, so it has to match the sources.
       - name: Check bundle
         run: |
-          if ! git diff --quiet dist/; then
+          if [ -n "$(git status --porcelain -- dist/)" ]; then
             echo "::error::dist/ is out of date. Run npm run build and commit the result."
             git diff --stat dist/
             exit 1
