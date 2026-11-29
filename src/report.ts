@@ -57,9 +57,8 @@ const parser = new XMLParser({
 /**
  * Reads the mutants out of a report.
  *
- * @throws Error if the XML is malformed, {@code <mutations>} is not the only top-level element, or a mutant has a
- * missing or empty {@code mutatedClass}, {@code sourceFile}, {@code status}, or {@code detected}. The message starts
- * with {@code path}.
+ * @throws Error if the XML is malformed, `<mutations>` is not the only top-level element, or a mutant has a missing
+ * or empty `mutatedClass`, `sourceFile`, `status`, or `detected`. The message starts with `path`.
  */
 export function parse(xml: string, path: string): Mutation[] {
   try {
@@ -197,7 +196,7 @@ export function render(
         : `[${fileName(file.source)}](${repositoryUrl}/blob/${sha}/${file.path})`;
     return `| ${shown} | ${cells(file)} |`;
   });
-  const overall = `${header("Overall")}\n| All mutated classes | ${cells(total)} |`;
+  const overall = `${tableHeader("Overall")}\n| All mutated classes | ${cells(total)} |`;
   return fit(overall, rows, maxLength);
 }
 
@@ -207,7 +206,7 @@ function fit(overall: string, rows: string[], maxLength: number): string {
   let rowsLength = rows.reduce((sum, row) => sum + row.length + 1, 0);
   for (let dropped = 0; dropped < rows.length; dropped++) {
     const above = dropped === 0 ? [overall] : [overall, omittedLine(dropped)];
-    const top = [...above, header("File")].join("\n\n");
+    const top = [...above, tableHeader("File")].join("\n\n");
     if (top.length + rowsLength <= maxLength) {
       return [top, ...rows.slice(dropped)].join("\n");
     }
@@ -278,6 +277,6 @@ function fraction(numerator: number, denominator: number): string {
   return `${shown} (${numerator}/${denominator})`;
 }
 
-function header(first: string): string {
+function tableHeader(first: string): string {
   return `| ${first} | Mutation coverage | Test strength | |\n|:---|:---|:---|:---:|`;
 }

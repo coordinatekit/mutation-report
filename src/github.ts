@@ -73,15 +73,15 @@ export function commentClient(
       while (hasNextPage) {
         const data: CommentPage = await api.graphql<CommentPage>(
           `query($owner: String!, $repo: String!, $number: Int!, $after: String) {
-                        repository(owner: $owner, name: $repo) {
-                            pullRequest(number: $number) {
-                                comments(first: 100, after: $after) {
-                                    nodes { databaseId body author { login } isMinimized }
-                                    pageInfo { endCursor hasNextPage }
-                                }
-                            }
-                        }
-                    }`,
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) {
+                comments(first: 100, after: $after) {
+                  nodes { databaseId body author { login } isMinimized }
+                  pageInfo { endCursor hasNextPage }
+                }
+              }
+            }
+          }`,
           { owner, repo, number, after },
         );
         const page = data.repository.pullRequest.comments;
