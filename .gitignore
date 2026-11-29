@@ -7,6 +7,7 @@
 !/CHANGELOG.md
 !/LICENSE.txt
 !/README.md
+!/RELEASE.md
 !/.gitattributes
 !/.github
 !/.github/**/*.md
@@ -17,6 +18,8 @@
 !/package.json
 !/package-lock.json
 !/tsconfig.json
+!/cliff.toml
+!/dist
 !/src
 !/test
-!/dist
+!/test/fixtures/*.md

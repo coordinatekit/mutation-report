@@ -1,2 +1,4 @@
+CHANGELOG.md
 dist/
 package-lock.json
+test/fixtures/

@@ -1,0 +1,103 @@
+# The format is ported from coordinatekit-foundation's changelog template, and
+# test/changelog.test.ts holds it to test/fixtures/changelog.md.
+
+[changelog]
+header = """
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+"""
+
+# `trim` strips the leading space from every template line, so the footers are indented by a filter.
+body = """
+{% set repo = "https://github.com/coordinatekit/mutation-report" -%}
+
+{% macro entry(commit, repo) -%}
+{% set subject = commit.raw_message | split(pat="\\n") | first | trim -%}
+{% set description = commit.message | split(pat="\\n") | first | trim -%}
+{% if subject is matching("\\(#[0-9]+\\)$") -%}
+{% set number = subject | split(pat="(#") | last | trim_end_matches(pat=")") -%}
+{% set suffix = "(#" ~ number ~ ")" -%}
+- {{ description | trim_end_matches(pat=suffix) | trim }} ([#{{ number }}]({{ repo }}/pull/{{ number }}))
+{% else -%}
+- {{ description }} ([{{ commit.id | truncate(length=15, end="") }}]({{ repo }}/commit/{{ commit.id }}))
+{% endif -%}
+{% endmacro entry -%}
+
+{% if version %}
+{% set release = version | trim_start_matches(pat="v") -%}
+## [{{ release }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+
+{% set breaking = commits | filter(attribute="breaking", value=true) -%}
+{% if breaking | length > 0 -%}
+### BREAKING CHANGES
+
+{% for commit in breaking -%}
+{{ self::entry(commit=commit, repo=repo) -}}
+{% for footer in commit.footers | default(value=[]) -%}
+{% if footer.token == "BREAKING CHANGE" or footer.token == "BREAKING-CHANGE" -%}
+{{ footer.value | indent(prefix="  ", first=true) }}
+{% endif -%}
+{% endfor -%}
+{% endfor %}
+{% endif -%}
+
+{% set deprecations = [] -%}
+{% for commit in commits -%}
+{% for footer in commit.footers | default(value=[]) -%}
+{% if footer.token | lower == "deprecated" -%}
+{% set_global deprecations = deprecations | concat(with=commit.id) -%}
+{% endif -%}
+{% endfor -%}
+{% endfor -%}
+{% if deprecations | length > 0 -%}
+### Deprecated
+
+{% for commit in commits -%}
+{% if commit.id in deprecations -%}
+{{ self::entry(commit=commit, repo=repo) -}}
+{% for footer in commit.footers | default(value=[]) -%}
+{% if footer.token | lower == "deprecated" -%}
+{{ footer.value | indent(prefix="  ", first=true) }}
+{% endif -%}
+{% endfor -%}
+{% endif -%}
+{% endfor %}
+{% endif -%}
+
+{% for group in ["Features", "Bug Fixes", "Performance", "Build", "Reverts"] -%}
+{% set grouped = commits | filter(attribute="group", value=group) -%}
+{% if grouped | length > 0 -%}
+### {{ group }}
+
+{% for commit in grouped -%}
+{{ self::entry(commit=commit, repo=repo) -}}
+{% endfor %}
+{% endif -%}
+{% endfor -%}
+[{{ release }}]: {{ repo }}/releases/tag/{{ version }}
+{% endif -%}
+"""
+
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = false
+split_commits = false
+# The parsers only assign groups and skip nothing, so a breaking commit of any type is still listed.
+# The template renders the named groups, which leaves everything in "Other" out of the type sections.
+commit_parsers = [
+  { message = "^feat", group = "Features" },
+  { message = "^fix", group = "Bug Fixes" },
+  { message = "^perf", group = "Performance" },
+  { message = "^build", group = "Build" },
+  { message = "^[Rr]evert", group = "Reverts" },
+  { message = ".*", group = "Other" },
+]
+# Leaves out the floating major tag, such as v1, which would otherwise read as a release.
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+sort_commits = "newest"
