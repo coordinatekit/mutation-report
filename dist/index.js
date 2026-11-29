@@ -28930,45 +28930,46 @@ function sum(counts) {
 }
 
 // src/report.ts
-var THRESHOLD = 0.8;
 var COVERAGE_LINE = "**Mutation coverage**: the share of all mutants that the tests killed.";
 var STRENGTH_LINE = "**Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.";
 var KILLED_LINE = "Killed mutants include those that timed out or caused an error, as PITest counts them.";
 function column(header, align, cell) {
   return { header, align, cell };
 }
-var PLAIN = {
-  columns: [
-    column(
-      "Mutation coverage",
-      "left",
-      (row) => fraction(coverage(row.current))
-    ),
-    column("Test strength", "left", (row) => fraction(strength(row.current))),
-    column("", "center", (row) => mark(strength(row.current)))
-  ],
-  legend: [
-    COVERAGE_LINE,
-    STRENGTH_LINE,
-    `\u{1F34F} means a test strength of ${THRESHOLD * 100}% or more. \u{1F34E} means less than ${THRESHOLD * 100}%, or no mutant was reached.`,
-    KILLED_LINE
-  ]
-};
-var COMPARISON = {
-  columns: [
-    ...comparisonColumns("Mutation coverage", coverage),
-    ...comparisonColumns("Test strength", strength)
-  ],
-  legend: [
-    COVERAGE_LINE,
-    STRENGTH_LINE,
-    "`80.0% \u2192 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
-    "**Change**: the difference in percentage points, rounded to one decimal place. \u2B06\uFE0F is an improvement, \u2B07\uFE0F a decline, and \u2796 a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
-    "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
-    KILLED_LINE
-  ]
-};
-var ALIGNMENT = { left: ":---", right: "---:", center: ":---:" };
+function circleLine(threshold) {
+  return `\u{1F7E2} means a mutation coverage of ${threshold}% or more, and \u{1F534} less than ${threshold}%.`;
+}
+function plainLayout(threshold) {
+  return {
+    columns: [
+      column(
+        "Mutation coverage",
+        "left",
+        (row) => markedFraction(coverage(row.current), threshold)
+      ),
+      column("Test strength", "left", (row) => fraction(strength(row.current)))
+    ],
+    legend: [COVERAGE_LINE, STRENGTH_LINE, circleLine(threshold), KILLED_LINE]
+  };
+}
+function comparisonLayout(threshold) {
+  return {
+    columns: [
+      ...comparisonColumns("Mutation coverage", coverage, threshold),
+      ...comparisonColumns("Test strength", strength)
+    ],
+    legend: [
+      COVERAGE_LINE,
+      STRENGTH_LINE,
+      `${circleLine(threshold)} In a comparison, the circle judges this pull request's value.`,
+      "`80.0% \u2192 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
+      "**Change**: the difference in percentage points, rounded to one decimal place. \u2B06\uFE0F is an improvement, \u2B07\uFE0F a decline, and \u2796 a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
+      "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
+      KILLED_LINE
+    ]
+  };
+}
+var ALIGNMENT = { left: ":---", right: "---:" };
 var parser = new XMLParser({
   ignoreAttributes: false,
   isArray: (name) => name === "mutation",
@@ -29052,12 +29053,21 @@ function linkTarget(serverUrl, repo, pullRequest) {
 function emptyReferenceNote(pattern) {
   return `No mutants were found in the reference reports matching \`${pattern}\`, so there is no comparison.`;
 }
-function render(repositoryUrl, sha, files, reference, maxLength) {
+function parseThreshold(input) {
+  const threshold = Number(input);
+  if (!/^\d+(\.\d+)?$/.test(input) || threshold > 100) {
+    throw new Error(
+      `The mutation-coverage-threshold input must be a percentage from 0 to 100, not "${input}".`
+    );
+  }
+  return threshold;
+}
+function render(repositoryUrl, sha, files, reference, options) {
   if (files.length === 0) {
     return null;
   }
   const compared = reference.kind === "files";
-  const layout = compared ? COMPARISON : PLAIN;
+  const layout = compared ? comparisonLayout(options.threshold) : plainLayout(options.threshold);
   const fileRows = compared ? compareTo(files, reference.files) : plainRows(files);
   const link = (path) => `${repositoryUrl}/blob/${sha}/${encodePath(path)}`;
   const summary2 = [
@@ -29066,7 +29076,7 @@ function render(repositoryUrl, sha, files, reference, maxLength) {
   ].join("\n");
   const rows = fileRows.toSorted(byStrengthThenName).map((row) => tableRow(row, layout.columns, link));
   const above = reference.kind === "empty" ? [summary2, emptyReferenceNote(reference.pattern)] : [summary2];
-  return fit(above, rows, layout, maxLength);
+  return fit(above, rows, layout, options.maxLength);
 }
 function fit(lead, rows, layout, maxLength) {
   const fileHeader = tableHeader("File", layout.columns);
@@ -29125,9 +29135,8 @@ function fileName(path) {
 function share({ numerator, denominator }) {
   return denominator === 0 ? null : numerator / denominator;
 }
-function mark(ratio) {
-  const value = share(ratio);
-  return value !== null && value >= THRESHOLD ? "\u{1F34F}" : "\u{1F34E}";
+function mark({ numerator, denominator }, threshold) {
+  return numerator * 100 / denominator >= threshold ? "\u{1F7E2}" : "\u{1F534}";
 }
 function percent({ numerator, denominator }) {
   return denominator === 0 ? "n/a" : `${(Math.floor(numerator * 1e3 / denominator) / 10).toFixed(1)}%`;
@@ -29135,14 +29144,18 @@ function percent({ numerator, denominator }) {
 function fraction(ratio) {
   return `${percent(ratio)} (${ratio.numerator}/${ratio.denominator})`;
 }
-function comparisonColumns(header, metric) {
+function markedFraction(ratio, threshold) {
+  return `${mark(ratio, threshold)} ${fraction(ratio)}`;
+}
+function comparisonColumns(header, metric, threshold) {
   return [
-    column(header, "right", (row) => transition(row, metric)),
+    column(header, "right", (row) => transition(row, metric, threshold)),
     column("Change", "left", (row) => changeCell(row, metric))
   ];
 }
-function transition(row, metric) {
-  const current = fraction(metric(row.current));
+function transition(row, metric, threshold) {
+  const ratio = metric(row.current);
+  const current = threshold === void 0 ? fraction(ratio) : markedFraction(ratio, threshold);
   return row.reference === null ? current : `${percent(metric(row.reference))} \u2192 ${current}`;
 }
 function changeCell(row, metric) {
@@ -29255,6 +29268,9 @@ async function run2() {
   const referencePattern = getInput("reference-reports");
   const header = getInput("header", { required: true });
   const token = getInput("github-token", { required: true });
+  const threshold = parseThreshold(
+    getInput("mutation-coverage-threshold")
+  );
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
   const reports = await readReports(pattern, root);
   const referenceReports = referencePattern === "" ? [] : await readReports(referencePattern, root);
@@ -29302,7 +29318,10 @@ async function run2() {
     context2.repo,
     context2.payload.pull_request
   );
-  const body = render(repositoryUrl, sha, files, reference, bodyLimit(header));
+  const body = render(repositoryUrl, sha, files, reference, {
+    threshold,
+    maxLength: bodyLimit(header)
+  });
   const outcome = await upsert(
     commentClient(getOctokit(token), context2.issue),
     header,

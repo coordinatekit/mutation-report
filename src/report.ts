@@ -63,9 +63,6 @@ export type Reference =
   | { kind: "empty"; pattern: string }
   | { kind: "files"; files: FileCounts[] };
 
-/** The lowest test strength that is marked as passing. */
-const THRESHOLD = 0.8;
-
 /** The legend lines that hold for every layout. */
 const COVERAGE_LINE =
   "**Mutation coverage**: the share of all mutants that the tests killed.";
@@ -77,7 +74,7 @@ const KILLED_LINE =
 /** A table column to the right of the first, which names what each row describes. */
 interface Column {
   header: string;
-  align: "left" | "right" | "center";
+  align: "left" | "right";
   cell: (row: Row) => string;
 }
 
@@ -99,38 +96,50 @@ interface Layout {
   legend: string[];
 }
 
-const PLAIN: Layout = {
-  columns: [
-    column("Mutation coverage", "left", (row) =>
-      fraction(coverage(row.current)),
-    ),
-    column("Test strength", "left", (row) => fraction(strength(row.current))),
-    column("", "center", (row) => mark(strength(row.current))),
-  ],
-  legend: [
-    COVERAGE_LINE,
-    STRENGTH_LINE,
-    `🍏 means a test strength of ${THRESHOLD * 100}% or more. 🍎 means less than ${THRESHOLD * 100}%, or no mutant was reached.`,
-    KILLED_LINE,
-  ],
-};
+/** How `render` formats a comment. */
+export interface RenderOptions {
+  /** The lowest mutation coverage, as a percentage from 0 to 100, that gets 🟢. */
+  threshold: number;
+  /** The longest the comment can be, in characters. */
+  maxLength: number;
+}
 
-const COMPARISON: Layout = {
-  columns: [
-    ...comparisonColumns("Mutation coverage", coverage),
-    ...comparisonColumns("Test strength", strength),
-  ],
-  legend: [
-    COVERAGE_LINE,
-    STRENGTH_LINE,
-    "`80.0% → 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
-    "**Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
-    "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
-    KILLED_LINE,
-  ],
-};
+/** The legend line that explains the circle, given the `threshold` as a percentage. */
+function circleLine(threshold: number): string {
+  return `🟢 means a mutation coverage of ${threshold}% or more, and 🔴 less than ${threshold}%.`;
+}
 
-const ALIGNMENT = { left: ":---", right: "---:", center: ":---:" };
+function plainLayout(threshold: number): Layout {
+  return {
+    columns: [
+      column("Mutation coverage", "left", (row) =>
+        markedFraction(coverage(row.current), threshold),
+      ),
+      column("Test strength", "left", (row) => fraction(strength(row.current))),
+    ],
+    legend: [COVERAGE_LINE, STRENGTH_LINE, circleLine(threshold), KILLED_LINE],
+  };
+}
+
+function comparisonLayout(threshold: number): Layout {
+  return {
+    columns: [
+      ...comparisonColumns("Mutation coverage", coverage, threshold),
+      ...comparisonColumns("Test strength", strength),
+    ],
+    legend: [
+      COVERAGE_LINE,
+      STRENGTH_LINE,
+      `${circleLine(threshold)} In a comparison, the circle judges this pull request's value.`,
+      "`80.0% → 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
+      "**Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
+      "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
+      KILLED_LINE,
+    ],
+  };
+}
+
+const ALIGNMENT = { left: ":---", right: "---:" };
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -256,28 +265,49 @@ export function emptyReferenceNote(pattern: string): string {
 }
 
 /**
+ * Reads the `mutation-coverage-threshold` input, a percentage from 0 to 100 such as `80` or `72.5`.
+ *
+ * @throws Error if `input` is not digits with an optional decimal part, or is above 100.
+ */
+export function parseThreshold(input: string): number {
+  const threshold = Number(input);
+  if (!/^\d+(\.\d+)?$/.test(input) || threshold > 100) {
+    throw new Error(
+      `The mutation-coverage-threshold input must be a percentage from 0 to 100, not "${input}".`,
+    );
+  }
+  return threshold;
+}
+
+/**
  * Renders the overall and per-file tables, or returns `null` when there are no mutants. A file with a path links its
  * name to the file, and a file without one shows its `source` as plain text. With a `files` reference, both tables
  * compare the files with it, joined as `compareTo` describes. With an `empty` one, there is no comparison, and a line
  * under the overall table says why.
  *
- * To fit within `maxLength`, it leaves out as few file rows as it can from the top of the table and adds a line
+ * The Mutation coverage cell starts with 🟢 when this pull request's coverage is at least `options.threshold`, and with
+ * 🔴 otherwise.
+ *
+ * To fit within `options.maxLength`, it leaves out as few file rows as it can from the top of the table and adds a line
  * between the two tables saying how many. It omits the file table if no row remains. The overall row counts every file
  * in `files`. The output ends with a collapsed legend. The legend and the line about the reference are never left out
- * and count toward the length check. With every row left out, the result can still be longer than `maxLength`.
+ * and count toward the length check. With every row left out, the result can still be longer than
+ * `options.maxLength`.
  */
 export function render(
   repositoryUrl: string,
   sha: string,
   files: FileCounts[],
   reference: Reference,
-  maxLength: number,
+  options: RenderOptions,
 ): string | null {
   if (files.length === 0) {
     return null;
   }
   const compared = reference.kind === "files";
-  const layout = compared ? COMPARISON : PLAIN;
+  const layout = compared
+    ? comparisonLayout(options.threshold)
+    : plainLayout(options.threshold);
   const fileRows = compared
     ? compareTo(files, reference.files)
     : plainRows(files);
@@ -294,7 +324,7 @@ export function render(
     reference.kind === "empty"
       ? [summary, emptyReferenceNote(reference.pattern)]
       : [summary];
-  return fit(above, rows, layout, maxLength);
+  return fit(above, rows, layout, options.maxLength);
 }
 
 /** Puts the file table under the `lead` blocks, leaving rows off its top as `render` describes. */
@@ -379,9 +409,14 @@ function share({ numerator, denominator }: Ratio): number | null {
   return denominator === 0 ? null : numerator / denominator;
 }
 
-function mark(ratio: Ratio): string {
-  const value = share(ratio);
-  return value !== null && value >= THRESHOLD ? "🍏" : "🍎";
+/**
+ * 🟢 when the ratio is at least `threshold`, a percentage, and 🔴 otherwise, so it agrees with the rounded-down
+ * `percent` of the same ratio.
+ */
+function mark({ numerator, denominator }: Ratio, threshold: number): string {
+  // Dividing first rounds a ratio exactly at the threshold to the same number as the threshold. Multiplying the
+  // threshold instead can round 64.4 * 250 above 16100 and fail a file at 64.4%.
+  return (numerator * 100) / denominator >= threshold ? "🟢" : "🔴";
 }
 
 /** A percentage, rounded down to one decimal place, such as `83.3%`, or `n/a` when the denominator is zero. */
@@ -396,22 +431,37 @@ function fraction(ratio: Ratio): string {
   return `${percent(ratio)} (${ratio.numerator}/${ratio.denominator})`;
 }
 
+/** The circle for `threshold` and then the fraction, such as `🟢 83.3% (5/6)`. */
+function markedFraction(ratio: Ratio, threshold: number): string {
+  return `${mark(ratio, threshold)} ${fraction(ratio)}`;
+}
+
+/** @param threshold if given, the ratio cell puts the circle for this threshold before the current fraction */
 function comparisonColumns(
   header: string,
   metric: (counts: Counts) => Ratio,
+  threshold?: number,
 ): Column[] {
   return [
-    column(header, "right", (row) => transition(row, metric)),
+    column(header, "right", (row) => transition(row, metric, threshold)),
     column("Change", "left", (row) => changeCell(row, metric)),
   ];
 }
 
 /**
  * The reference's percentage and then the current fraction, such as `80.0% → 90.0% (9/10)`, or only the current fraction
- * without a reference.
+ * without a reference. With a `threshold`, the circle comes before the current fraction, as in `80.0% → 🟢 90.0% (9/10)`.
  */
-function transition(row: Row, metric: (counts: Counts) => Ratio): string {
-  const current = fraction(metric(row.current));
+function transition(
+  row: Row,
+  metric: (counts: Counts) => Ratio,
+  threshold?: number,
+): string {
+  const ratio = metric(row.current);
+  const current =
+    threshold === undefined
+      ? fraction(ratio)
+      : markedFraction(ratio, threshold);
   return row.reference === null
     ? current
     : `${percent(metric(row.reference))} → ${current}`;

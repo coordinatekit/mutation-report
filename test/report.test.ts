@@ -20,6 +20,7 @@ import {
   emptyReferenceNote,
   linkTarget,
   parse,
+  parseThreshold,
   render,
   tally,
   type FileCounts,
@@ -47,7 +48,7 @@ const LEGEND = `<details>
 
 - **Mutation coverage**: the share of all mutants that the tests killed.
 - **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
-- 🍏 means a test strength of 80% or more. 🍎 means less than 80%, or no mutant was reached.
+- 🟢 means a mutation coverage of 80% or more, and 🔴 less than 80%.
 - Killed mutants include those that timed out or caused an error, as PITest counts them.
 
 </details>`;
@@ -57,6 +58,7 @@ const COMPARISON_LEGEND = `<details>
 
 - **Mutation coverage**: the share of all mutants that the tests killed.
 - **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
+- 🟢 means a mutation coverage of 80% or more, and 🔴 less than 80%. In a comparison, the circle judges this pull request's value.
 - \`80.0% → 90.0%\` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.
 - **Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ a change that rounds to 0.0. \`new\` means the file is not in the reference, and \`n/a\` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).
 - The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.
@@ -95,13 +97,14 @@ function renderComment(
   files: FileCounts[],
   reference: Reference = { kind: "none" },
   maxLength = Infinity,
+  threshold = 80,
 ): string | null {
   return render(
     "https://github.com/owner/repository",
     "abc123",
     files,
     reference,
-    maxLength,
+    { threshold, maxLength },
   );
 }
 
@@ -391,6 +394,27 @@ describe("linkTarget", () => {
   }
 });
 
+describe("parseThreshold", () => {
+  for (const [input, threshold] of [
+    ["80", 80],
+    ["72.5", 72.5],
+    ["0", 0],
+    ["100", 100],
+  ] as const) {
+    it(`reads "${input}" as ${threshold}`, () => {
+      assert.equal(parseThreshold(input), threshold);
+    });
+  }
+
+  for (const input of ["", "abc", "-1", "101"]) {
+    it(`throws on "${input}"`, () => {
+      assert.throws(() => parseThreshold(input), {
+        message: `The mutation-coverage-threshold input must be a percentage from 0 to 100, not "${input}".`,
+      });
+    });
+  }
+});
+
 describe("render", () => {
   it("returns null when there are no mutants", () => {
     assert.equal(renderComment([]), null);
@@ -404,7 +428,7 @@ describe("render", () => {
 
     assert.match(
       row(lines, "All mutated classes"),
-      /\| 61\.5% \(8\/13\) \| 80\.0% \(8\/10\) \| 🍏 \|$/,
+      /\| 🔴 61\.5% \(8\/13\) \| 80\.0% \(8\/10\) \|$/,
     );
   });
 
@@ -419,16 +443,16 @@ describe("render", () => {
     assert.equal(
       markdown,
       [
-        "| Overall | Mutation coverage | Test strength | |",
-        "|:---|:---|:---|:---:|",
-        "| All mutated classes | 61.9% (13/21) | 76.4% (13/17) | 🍎 |",
+        "| Overall | Mutation coverage | Test strength |",
+        "|:---|:---|:---|",
+        "| All mutated classes | 🔴 61.9% (13/21) | 76.4% (13/17) |",
         "",
-        "| File | Mutation coverage | Test strength | |",
-        "|:---|:---|:---|:---:|",
-        "| [Alpha.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Alpha.java) | 66.6% (4/6) | 80.0% (4/5) | 🍏 |",
-        "| [Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java) | 80.0% (8/10) | 80.0% (8/10) | 🍏 |",
-        "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% (1/2) | 50.0% (1/2) | 🍎 |",
-        "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | n/a (0/0) | 🍎 |",
+        "| File | Mutation coverage | Test strength |",
+        "|:---|:---|:---|",
+        "| [Alpha.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Alpha.java) | 🔴 66.6% (4/6) | 80.0% (4/5) |",
+        "| [Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java) | 🟢 80.0% (8/10) | 80.0% (8/10) |",
+        "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 🔴 50.0% (1/2) | 50.0% (1/2) |",
+        "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 🔴 0.0% (0/3) | n/a (0/0) |",
         "",
         LEGEND,
       ].join("\n"),
@@ -463,30 +487,66 @@ describe("render", () => {
     );
   });
 
-  it("passes a file at 80% and fails one just below", () => {
+  it("passes a file at the default 80% coverage and fails one just below", () => {
     const lines = renderComment([
-      file("At.java", 4, 1),
+      file("At.java", 800, 200),
       file("Below.java", 799, 201),
     ])!.split("\n");
 
-    assert.match(row(lines, "[At.java]"), /\| 80\.0% \(4\/5\) \| 🍏 \|$/);
-    assert.match(
-      row(lines, "[Below.java]"),
-      /\| 79\.9% \(799\/1000\) \| 🍎 \|$/,
+    assert.match(row(lines, "[At.java]"), /\| 🟢 80\.0% \(800\/1000\) \|/);
+    assert.match(row(lines, "[Below.java]"), /\| 🔴 79\.9% \(799\/1000\) \|/);
+  });
+
+  it("passes a file at a 72.5% threshold and fails one just below, whatever their strength", () => {
+    const markdown = renderComment(
+      [file("At.java", 725, 0, 275), file("Below.java", 724, 0, 276)],
+      undefined,
+      undefined,
+      72.5,
+    )!;
+    const lines = markdown.split("\n");
+
+    assert.equal(
+      row(lines, "[At.java]").replace(/^\| \S+ /, ""),
+      "| 🟢 72.5% (725/1000) | 100.0% (725/725) |",
+    );
+    assert.equal(
+      row(lines, "[Below.java]").replace(/^\| \S+ /, ""),
+      "| 🔴 72.4% (724/1000) | 100.0% (724/724) |",
+    );
+    assert.ok(
+      markdown.includes(
+        "- 🟢 means a mutation coverage of 72.5% or more, and 🔴 less than 72.5%.",
+      ),
     );
   });
 
-  it("rounds a strength just under 80% down, so it never shows as passing", () => {
+  it("passes a file exactly at a threshold that multiplies inexactly", () => {
+    // 64.4 * 250 is just above 16100 in floating point.
+    const lines = renderComment(
+      [file("A.java", 161, 89)],
+      undefined,
+      undefined,
+      64.4,
+    )!.split("\n");
+
+    assert.match(row(lines, "[A.java]"), /\| 🟢 64\.4% \(161\/250\) \|/);
+  });
+
+  it("rounds a coverage just under 80% down, so it never shows as passing", () => {
     const lines = renderComment([file("A.java", 7999, 2001)])!.split("\n");
 
-    assert.match(row(lines, "[A.java]"), /\| 79\.9% \(7999\/10000\) \| 🍎 \|$/);
+    assert.match(row(lines, "[A.java]"), /\| 🔴 79\.9% \(7999\/10000\) \|/);
   });
 
   it("keeps a percentage that is exact at one decimal place", () => {
     // (11 / 1000) * 1000 is exact, but (11 / 1000) * 100 * 10 falls just under 11.
     const lines = renderComment([file("A.java", 11, 989)])!.split("\n");
 
-    assert.match(row(lines, "[A.java]"), /\| 1\.1% \(11\/1000\) \| 🍎 \|$/);
+    assert.match(
+      row(lines, "[A.java]"),
+      /\| 🔴 1\.1% \(11\/1000\) \| 1\.1% \(11\/1000\) \|$/,
+    );
   });
 
   it("leaves mutants without coverage out of test strength", () => {
@@ -494,7 +554,7 @@ describe("render", () => {
 
     assert.match(
       row(lines, "[A.java]"),
-      /\| 10\.0% \(1\/10\) \| 100\.0% \(1\/1\) \| 🍏 \|$/,
+      /\| 🔴 10\.0% \(1\/10\) \| 100\.0% \(1\/1\) \|$/,
     );
   });
 
@@ -503,7 +563,7 @@ describe("render", () => {
 
     assert.match(
       row(lines, "[A.java]"),
-      /\| 0\.0% \(0\/3\) \| n\/a \(0\/0\) \| 🍎 \|$/,
+      /\| 🔴 0\.0% \(0\/3\) \| n\/a \(0\/0\) \|$/,
     );
   });
 
@@ -563,7 +623,7 @@ describe("render", () => {
 
     assert.equal(
       row(lines, "Banner.java"),
-      "| org/example/Banner.java | 100.0% (1/1) | 100.0% (1/1) | 🍏 |",
+      "| org/example/Banner.java | 🟢 100.0% (1/1) | 100.0% (1/1) |",
     );
   });
 
@@ -583,8 +643,8 @@ describe("render", () => {
       at("org/example/Beta.java", "app/src/main/java/org/example/Beta.java"),
     ])!.split("\n");
 
-    // Each file row's first cell, which has no spaces.
-    assert.deepEqual(rowOrder(lines, /^\| (\S+) \| \d/), [
+    // Each file row's first cell, which has no spaces, before the circle and percentage.
+    assert.deepEqual(rowOrder(lines, /^\| (\S+) \| \S+ \d/), [
       "[Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java)",
       "[Beta.java](https://github.com/owner/repository/blob/abc123/lib/src/main/java/org/example/Beta.java)",
       "org/example/Beta.java",
@@ -596,22 +656,22 @@ describe("render", () => {
 
 describe("render within a length limit", () => {
   const OVERALL = [
-    "| Overall | Mutation coverage | Test strength | |",
-    "|:---|:---|:---|:---:|",
-    "| All mutated classes | 70.0% (14/20) | 82.3% (14/17) | 🍏 |",
+    "| Overall | Mutation coverage | Test strength |",
+    "|:---|:---|:---|",
+    "| All mutated classes | 🔴 70.0% (14/20) | 82.3% (14/17) |",
   ];
   const FILE_HEADER = [
-    "| File | Mutation coverage | Test strength | |",
-    "|:---|:---|:---|:---:|",
+    "| File | Mutation coverage | Test strength |",
+    "|:---|:---|:---|",
   ];
   const HIGH =
-    "| [High.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/High.java) | 90.0% (9/10) | 90.0% (9/10) | 🍏 |";
+    "| [High.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/High.java) | 🟢 90.0% (9/10) | 90.0% (9/10) |";
   const MIDDLE =
-    "| [Middle.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Middle.java) | 80.0% (4/5) | 80.0% (4/5) | 🍏 |";
+    "| [Middle.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Middle.java) | 🟢 80.0% (4/5) | 80.0% (4/5) |";
   const LOW =
-    "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% (1/2) | 50.0% (1/2) | 🍎 |";
+    "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 🔴 50.0% (1/2) | 50.0% (1/2) |";
   const UNTESTED =
-    "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | n/a (0/0) | 🍎 |";
+    "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 🔴 0.0% (0/3) | n/a (0/0) |";
   const TWO_OMITTED = [
     ...OVERALL,
     "",
@@ -742,14 +802,14 @@ describe("render with a reference", () => {
       [
         "| Overall | Mutation coverage | Change | Test strength | Change |",
         "|:---|---:|:---|---:|:---|",
-        "| All mutated classes | 72.2% → 61.9% (13/21) | ⬇️ -10.3 | 76.4% → 76.4% (13/17) | ➖ 0.0 |",
+        "| All mutated classes | 72.2% → 🔴 61.9% (13/21) | ⬇️ -10.3 | 76.4% → 76.4% (13/17) | ➖ 0.0 |",
         "",
         "| File | Mutation coverage | Change | Test strength | Change |",
         "|:---|---:|:---|---:|:---|",
-        "| [Alpha.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Alpha.java) | 50.0% → 66.6% (4/6) | ⬆️ +16.7 | 60.0% → 80.0% (4/5) | ⬆️ +20.0 |",
-        "| [Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java) | 90.0% → 80.0% (8/10) | ⬇️ -10.0 | 90.0% → 80.0% (8/10) | ⬇️ -10.0 |",
-        "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% → 50.0% (1/2) | ➖ 0.0 | 50.0% → 50.0% (1/2) | ➖ 0.0 |",
-        "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | new | n/a (0/0) | new |",
+        "| [Alpha.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Alpha.java) | 50.0% → 🔴 66.6% (4/6) | ⬆️ +16.7 | 60.0% → 80.0% (4/5) | ⬆️ +20.0 |",
+        "| [Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java) | 90.0% → 🟢 80.0% (8/10) | ⬇️ -10.0 | 90.0% → 80.0% (8/10) | ⬇️ -10.0 |",
+        "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% → 🔴 50.0% (1/2) | ➖ 0.0 | 50.0% → 50.0% (1/2) | ➖ 0.0 |",
+        "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 🔴 0.0% (0/3) | new | n/a (0/0) | new |",
         "",
         COMPARISON_LEGEND,
       ].join("\n"),
@@ -788,10 +848,21 @@ describe("render with a reference", () => {
     );
   });
 
-  it("shows only the current value, and new, for a file not in the reference", () => {
+  it("puts the circle before this pull request's coverage only, for a file in the reference", () => {
+    assert.equal(
+      comparedCells(file("A.java", 9, 1), file("A.java", 8, 2)),
+      "| 80.0% → 🟢 90.0% (9/10) | ⬆️ +10.0 | 80.0% → 90.0% (9/10) | ⬆️ +10.0 |",
+    );
+    assert.equal(
+      comparedCells(file("A.java", 7, 3), file("A.java", 8, 2)),
+      "| 80.0% → 🔴 70.0% (7/10) | ⬇️ -10.0 | 80.0% → 70.0% (7/10) | ⬇️ -10.0 |",
+    );
+  });
+
+  it("shows only the current value, with its circle, and new, for a file not in the reference", () => {
     assert.equal(
       comparedCells(file("A.java", 9, 1), file("B.java", 1, 0)),
-      "| 90.0% (9/10) | new | 90.0% (9/10) | new |",
+      "| 🟢 90.0% (9/10) | new | 90.0% (9/10) | new |",
     );
   });
 
@@ -800,13 +871,13 @@ describe("render with a reference", () => {
       "current",
       file("A.java", 0, 0, 1),
       file("A.java", 1, 0),
-      "| 100.0% → 0.0% (0/1) | ⬇️ -100.0 | 100.0% → n/a (0/0) | n/a |",
+      "| 100.0% → 🔴 0.0% (0/1) | ⬇️ -100.0 | 100.0% → n/a (0/0) | n/a |",
     ],
     [
       "reference",
       file("A.java", 1, 0),
       file("A.java", 0, 0, 1),
-      "| 0.0% → 100.0% (1/1) | ⬆️ +100.0 | n/a → 100.0% (1/1) | n/a |",
+      "| 0.0% → 🟢 100.0% (1/1) | ⬆️ +100.0 | n/a → 100.0% (1/1) | n/a |",
     ],
   ] as const) {
     it(`shows a change of n/a when the ${description} side has no ratio`, () => {
@@ -830,7 +901,7 @@ describe("render with a reference", () => {
 
     assert.equal(
       row(markdown.split("\n"), "org/example/A.java"),
-      "| org/example/A.java | 75.0% → 80.0% (8/10) | ⬆️ +5.0 | 75.0% → 88.8% (8/9) | ⬆️ +13.9 |",
+      "| org/example/A.java | 75.0% → 🟢 80.0% (8/10) | ⬆️ +5.0 | 75.0% → 88.8% (8/9) | ⬆️ +13.9 |",
     );
   });
 
@@ -842,7 +913,7 @@ describe("render with a reference", () => {
 
     assert.equal(
       row(markdown.split("\n"), "All mutated classes"),
-      "| All mutated classes | n/a → 90.0% (9/10) | n/a | n/a → 90.0% (9/10) | n/a |",
+      "| All mutated classes | n/a → 🟢 90.0% (9/10) | n/a | n/a → 90.0% (9/10) | n/a |",
     );
   });
 
@@ -850,14 +921,14 @@ describe("render with a reference", () => {
     const expected = [
       "| Overall | Mutation coverage | Change | Test strength | Change |",
       "|:---|---:|:---|---:|:---|",
-      "| All mutated classes | 76.4% → 70.0% (14/20) | ⬇️ -6.5 | 76.4% → 82.3% (14/17) | ⬆️ +5.9 |",
+      "| All mutated classes | 76.4% → 🔴 70.0% (14/20) | ⬇️ -6.5 | 76.4% → 82.3% (14/17) | ⬆️ +5.9 |",
       "",
       "2 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
       "",
       "| File | Mutation coverage | Change | Test strength | Change |",
       "|:---|---:|:---|---:|:---|",
-      "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% → 50.0% (1/2) | ➖ 0.0 | 50.0% → 50.0% (1/2) | ➖ 0.0 |",
-      "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | new | n/a (0/0) | new |",
+      "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% → 🔴 50.0% (1/2) | ➖ 0.0 | 50.0% → 50.0% (1/2) | ➖ 0.0 |",
+      "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 🔴 0.0% (0/3) | new | n/a (0/0) | new |",
       "",
       COMPARISON_LEGEND,
     ].join("\n");
@@ -895,15 +966,15 @@ describe("render with a reference", () => {
     assert.equal(
       renderComment([file("A.java", 1, 0)], EMPTY),
       [
-        "| Overall | Mutation coverage | Test strength | |",
-        "|:---|:---|:---|:---:|",
-        "| All mutated classes | 100.0% (1/1) | 100.0% (1/1) | 🍏 |",
+        "| Overall | Mutation coverage | Test strength |",
+        "|:---|:---|:---|",
+        "| All mutated classes | 🟢 100.0% (1/1) | 100.0% (1/1) |",
         "",
         NOTE,
         "",
-        "| File | Mutation coverage | Test strength | |",
-        "|:---|:---|:---|:---:|",
-        "| [A.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/A.java) | 100.0% (1/1) | 100.0% (1/1) | 🍏 |",
+        "| File | Mutation coverage | Test strength |",
+        "|:---|:---|:---|",
+        "| [A.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/A.java) | 🟢 100.0% (1/1) | 100.0% (1/1) |",
         "",
         LEGEND,
       ].join("\n"),
@@ -912,9 +983,9 @@ describe("render with a reference", () => {
 
   const TWO_FILES = [file("High.java", 1, 0), file("Low.java", 0, 1)];
   const NOTED_OVERALL = [
-    "| Overall | Mutation coverage | Test strength | |",
-    "|:---|:---|:---|:---:|",
-    "| All mutated classes | 50.0% (1/2) | 50.0% (1/2) | 🍎 |",
+    "| Overall | Mutation coverage | Test strength |",
+    "|:---|:---|:---|",
+    "| All mutated classes | 🔴 50.0% (1/2) | 50.0% (1/2) |",
     "",
     NOTE,
     "",
@@ -925,9 +996,9 @@ describe("render with a reference", () => {
       ...NOTED_OVERALL,
       "One file with the highest test strength is not shown, to keep the comment within GitHub's size limit.",
       "",
-      "| File | Mutation coverage | Test strength | |",
-      "|:---|:---|:---|:---:|",
-      "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 0.0% (0/1) | 0.0% (0/1) | 🍎 |",
+      "| File | Mutation coverage | Test strength |",
+      "|:---|:---|:---|",
+      "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 🔴 0.0% (0/1) | 0.0% (0/1) |",
       "",
       LEGEND,
     ].join("\n");
