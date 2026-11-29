@@ -17,12 +17,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  emptyReferenceNote,
   linkTarget,
   parse,
   render,
   tally,
   type FileCounts,
   type Mutation,
+  type Reference,
 } from "../src/report.ts";
 
 /** Shaped like PITest's output, which quotes attributes with `'` and escapes `<init>`. */
@@ -46,6 +48,17 @@ const LEGEND = `<details>
 - **Mutation coverage**: the share of all mutants that the tests killed.
 - **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
 - 🍏 means a test strength of 80% or more. 🍎 means less than 80%, or no mutant was reached.
+- Killed mutants include those that timed out or caused an error, as PITest counts them.
+
+</details>`;
+
+const COMPARISON_LEGEND = `<details>
+<summary>About these numbers</summary>
+
+- **Mutation coverage**: the share of all mutants that the tests killed.
+- **Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.
+- \`80.0% → 90.0%\` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.
+- **Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ no change. \`new\` means the file is not in the reference, and \`n/a\` means one side had no mutant reached by a test.
 - Killed mutants include those that timed out or caused an error, as PITest counts them.
 
 </details>`;
@@ -82,6 +95,7 @@ function renderLines(...files: FileCounts[]): string[] {
     "https://github.com/owner/repository",
     "abc123",
     files,
+    { kind: "none" },
     Infinity,
   );
   assert.ok(markdown !== null);
@@ -377,7 +391,13 @@ describe("linkTarget", () => {
 describe("render", () => {
   it("returns null when there are no mutants", () => {
     assert.equal(
-      render("https://github.com/owner/repository", "abc123", [], Infinity),
+      render(
+        "https://github.com/owner/repository",
+        "abc123",
+        [],
+        { kind: "none" },
+        Infinity,
+      ),
       null,
     );
   });
@@ -401,6 +421,7 @@ describe("render", () => {
         file("Low.java", 1, 1),
         file("Alpha.java", 4, 1, 1),
       ],
+      { kind: "none" },
       Infinity,
     );
 
@@ -618,6 +639,7 @@ describe("render within a length limit", () => {
         file("High.java", 9, 1),
         file("Middle.java", 4, 1),
       ],
+      { kind: "none" },
       maxLength,
     );
     assert.ok(markdown !== null);
@@ -695,5 +717,210 @@ describe("render within a length limit", () => {
     ].join("\n");
 
     assert.equal(renderWithin(0), expected);
+  });
+});
+
+describe("render with a reference", () => {
+  function renderAgainst(
+    files: FileCounts[],
+    reference: Reference,
+    maxLength = Infinity,
+  ): string {
+    const markdown = render(
+      "https://github.com/owner/repository",
+      "abc123",
+      files,
+      reference,
+      maxLength,
+    );
+    assert.ok(markdown !== null);
+    return markdown;
+  }
+
+  /** The row for `A.java`, from its first ratio cell on. */
+  function comparedCells(current: FileCounts, ...reference: FileCounts[]) {
+    const markdown = renderAgainst([current], {
+      kind: "files",
+      files: reference,
+    });
+    return row(markdown.split("\n"), "[A.java]").replace(/^\| \S+ /, "");
+  }
+
+  it("renders the full comparison tables", () => {
+    const markdown = renderAgainst(
+      [
+        file("Untested.java", 0, 0, 3),
+        file("Beta.java", 8, 2),
+        file("Low.java", 1, 1),
+        file("Alpha.java", 4, 1, 1),
+      ],
+      {
+        kind: "files",
+        files: [
+          file("Alpha.java", 3, 2, 1),
+          file("Beta.java", 9, 1),
+          file("Low.java", 1, 1),
+          file("Gone.java", 5, 0),
+        ],
+      },
+    );
+
+    assert.equal(
+      markdown,
+      [
+        "| Overall | Mutation coverage | Change | Test strength | Change |",
+        "|:---|---:|:---|---:|:---|",
+        "| All mutated classes | 72.2% → 61.9% (13/21) | ⬇️ -10.3 | 76.4% → 76.4% (13/17) | ➖ 0.0 |",
+        "",
+        "| File | Mutation coverage | Change | Test strength | Change |",
+        "|:---|---:|:---|---:|:---|",
+        "| [Alpha.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Alpha.java) | 50.0% → 66.6% (4/6) | ⬆️ +16.7 | 60.0% → 80.0% (4/5) | ⬆️ +20.0 |",
+        "| [Beta.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Beta.java) | 90.0% → 80.0% (8/10) | ⬇️ -10.0 | 90.0% → 80.0% (8/10) | ⬇️ -10.0 |",
+        "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 50.0% → 50.0% (1/2) | ➖ 0.0 | 50.0% → 50.0% (1/2) | ➖ 0.0 |",
+        "| [Untested.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Untested.java) | 0.0% (0/3) | new | n/a (0/0) | new |",
+        "",
+        COMPARISON_LEGEND,
+      ].join("\n"),
+    );
+  });
+
+  it("marks a rise with an up arrow and a plus sign", () => {
+    assert.match(
+      comparedCells(file("A.java", 9, 1), file("A.java", 8, 2)),
+      /\| ⬆️ \+10\.0 \|$/,
+    );
+  });
+
+  it("marks a fall with a down arrow and a hyphen", () => {
+    assert.match(
+      comparedCells(file("A.java", 484, 516), file("A.java", 516, 484)),
+      /\| ⬇️ -3\.2 \|$/,
+    );
+  });
+
+  for (const [description, current, reference] of [
+    ["no change", file("A.java", 1, 1), file("A.java", 2, 2)],
+    ["a tiny rise", file("A.java", 10000, 0), file("A.java", 9999, 1)],
+    ["a tiny fall", file("A.java", 9999, 1), file("A.java", 10000, 0)],
+  ] as const) {
+    it(`shows ${description} as a change of 0.0`, () => {
+      assert.match(comparedCells(current, reference), /\| ➖ 0\.0 \|$/);
+    });
+  }
+
+  it("rounds the change from the exact ratios, not the shown percentages", () => {
+    // 66.6% less 0.0% would be 66.6.
+    assert.match(
+      comparedCells(file("A.java", 2, 1), file("A.java", 0, 1)),
+      /\| 0\.0% → 66\.6% \(2\/3\) \| ⬆️ \+66\.7 \|$/,
+    );
+  });
+
+  it("shows only the current value, and new, for a file not in the reference", () => {
+    assert.equal(
+      comparedCells(file("A.java", 9, 1), file("B.java", 1, 0)),
+      "| 90.0% (9/10) | new | 90.0% (9/10) | new |",
+    );
+  });
+
+  for (const [description, current, reference, cell] of [
+    [
+      "current",
+      file("A.java", 0, 0, 1),
+      file("A.java", 1, 0),
+      "100.0% → n/a (0/0)",
+    ],
+    [
+      "reference",
+      file("A.java", 1, 0),
+      file("A.java", 0, 0, 1),
+      "n/a → 100.0% (1/1)",
+    ],
+  ] as const) {
+    it(`shows a change of n/a when the ${description} side has no ratio`, () => {
+      assert.ok(
+        comparedCells(current, reference).endsWith(`| ${cell} | n/a |`),
+      );
+    });
+  }
+
+  it("shows an overall change of n/a when no file is in the reference", () => {
+    const markdown = renderAgainst([file("A.java", 9, 1)], {
+      kind: "files",
+      files: [file("B.java", 1, 0)],
+    });
+
+    assert.equal(
+      row(markdown.split("\n"), "All mutated classes"),
+      "| All mutated classes | n/a → 90.0% (9/10) | n/a | n/a → 90.0% (9/10) | n/a |",
+    );
+  });
+
+  const EMPTY: Reference = { kind: "empty", pattern: "base/**/mutations.xml" };
+  const NOTE =
+    "No mutants were found in the reference reports matching `base/**/mutations.xml`, so there is no comparison.";
+
+  it("words the note about a reference without mutants", () => {
+    assert.equal(emptyReferenceNote("base/**/mutations.xml"), NOTE);
+  });
+
+  it("renders the plain tables and legend, with a note, for an empty reference", () => {
+    assert.equal(
+      renderAgainst([file("A.java", 1, 0)], EMPTY),
+      [
+        "| Overall | Mutation coverage | Test strength | |",
+        "|:---|:---|:---|:---:|",
+        "| All mutated classes | 100.0% (1/1) | 100.0% (1/1) | 🍏 |",
+        "",
+        NOTE,
+        "",
+        "| File | Mutation coverage | Test strength | |",
+        "|:---|:---|:---|:---:|",
+        "| [A.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/A.java) | 100.0% (1/1) | 100.0% (1/1) | 🍏 |",
+        "",
+        LEGEND,
+      ].join("\n"),
+    );
+  });
+
+  const TWO_FILES = [file("High.java", 1, 0), file("Low.java", 0, 1)];
+  const NOTED_OVERALL = [
+    "| Overall | Mutation coverage | Test strength | |",
+    "|:---|:---|:---|:---:|",
+    "| All mutated classes | 50.0% (1/2) | 50.0% (1/2) | 🍎 |",
+    "",
+    NOTE,
+    "",
+  ];
+
+  it("counts the note toward the length limit, above the omitted line", () => {
+    const expected = [
+      ...NOTED_OVERALL,
+      "One file with the highest test strength is not shown, to keep the comment within GitHub's size limit.",
+      "",
+      "| File | Mutation coverage | Test strength | |",
+      "|:---|:---|:---|:---:|",
+      "| [Low.java](https://github.com/owner/repository/blob/abc123/app/src/main/java/org/example/Low.java) | 0.0% (0/1) | 0.0% (0/1) | 🍎 |",
+      "",
+      LEGEND,
+    ].join("\n");
+
+    assert.equal(renderAgainst(TWO_FILES, EMPTY, expected.length), expected);
+    assert.ok(
+      !renderAgainst(TWO_FILES, EMPTY, expected.length - 1).includes(
+        "[Low.java]",
+      ),
+    );
+  });
+
+  it("keeps the note when no row fits", () => {
+    const expected = [
+      ...NOTED_OVERALL,
+      "2 files with the highest test strength are not shown, to keep the comment within GitHub's size limit.",
+      "",
+      LEGEND,
+    ].join("\n");
+
+    assert.equal(renderAgainst(TWO_FILES, EMPTY, 0), expected);
   });
 });

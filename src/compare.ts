@@ -52,6 +52,28 @@ export function strength(counts: Counts): Ratio {
   };
 }
 
+/**
+ * How far `metric` moved from the reference counts to the current ones, in percentage points and not rounded. It is
+ * `null` when there is no reference or either ratio has a zero denominator.
+ */
+export function change(
+  row: Row,
+  metric: (counts: Counts) => Ratio,
+): number | null {
+  if (row.reference === null) {
+    return null;
+  }
+  const after = metric(row.current);
+  const before = metric(row.reference);
+  if (after.denominator === 0 || before.denominator === 0) {
+    return null;
+  }
+  // Cross-multiplying leaves one division, so 80% to 90% is exactly 10.
+  const difference =
+    after.numerator * before.denominator - before.numerator * after.denominator;
+  return (difference * 100) / (after.denominator * before.denominator);
+}
+
 /** One row for each of `files`, in their order, with no reference. */
 export function plainRows(files: FileCounts[]): FileRow[] {
   return files.map((file) => ({
@@ -59,6 +81,23 @@ export function plainRows(files: FileCounts[]): FileRow[] {
     current: sum([file]),
     reference: null,
   }));
+}
+
+/**
+ * One row for each source in `current`, in the order the sources first appear. Its reference adds up the counts for that
+ * source in `reference`, or is `null` when there are none, and sources found only in `reference` are left out. Files in
+ * `current` that share a source become one row with their counts added up. That row has their path if they all have the
+ * same one, and `null` otherwise.
+ */
+export function compareTo(
+  current: FileCounts[],
+  reference: FileCounts[],
+): FileRow[] {
+  const references = mergeBySource(reference);
+  return plainRows([...mergeBySource(current).values()]).map((row) => {
+    const match = references.get(row.label.source);
+    return { ...row, reference: match === undefined ? null : sum([match]) };
+  });
 }
 
 /**
@@ -75,6 +114,24 @@ export function overall(rows: Row[], compared: boolean): Row {
       ? sum(rows.flatMap((row) => row.reference ?? []))
       : null,
   };
+}
+
+function mergeBySource(files: FileCounts[]): Map<string, FileCounts> {
+  const merged = new Map<string, FileCounts>();
+  for (const file of files) {
+    const earlier = merged.get(file.source);
+    merged.set(
+      file.source,
+      earlier === undefined
+        ? file
+        : {
+            source: file.source,
+            path: earlier.path === file.path ? file.path : null,
+            ...sum([earlier, file]),
+          },
+    );
+  }
+  return merged;
 }
 
 function sum(counts: Counts[]): Counts {

@@ -20,11 +20,12 @@ Run the step only after PITest succeeds. Do not add `if: always()`. A failed PIT
 
 ## Inputs
 
-| Input          | Default                                                      | Description                                                                                                                                      |
-| -------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `reports`      | `**/{build/reports/pitest,target/pit-reports}/mutations.xml` | Glob for the reports, relative to the workspace.                                                                                                 |
-| `header`       | `pitest`                                                     | Keys the comment, and shows in its heading unless it is `pitest`. Two uses on one pull request need different headers to keep separate comments. |
-| `github-token` | `${{ github.token }}`                                        | Token that posts the comment. It needs `pull-requests: write`.                                                                                   |
+| Input               | Default                                                      | Description                                                                                                                                                                       |
+| ------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reports`           | `**/{build/reports/pitest,target/pit-reports}/mutations.xml` | Glob for the reports, relative to the workspace.                                                                                                                                  |
+| `reference-reports` | none                                                         | Glob for reports to compare against, such as the base branch's, relative to the workspace or absolute. See [Comparing with reference reports](#comparing-with-reference-reports). |
+| `header`            | `pitest`                                                     | Keys the comment, and shows in its heading unless it is `pitest`. Two uses on one pull request need different headers to keep separate comments.                                  |
+| `github-token`      | `${{ github.token }}`                                        | Token that posts the comment. It needs `pull-requests: write`.                                                                                                                    |
 
 The default `reports` finds Gradle's and Maven's report locations at any depth, so it covers a single-module project, a nested module such as `libs/core`, and a report aggregated at the root. Maven's `timestampedReports` option puts each report in a dated folder, so a project that enables it has to set `reports`. Every file the glob matches has to be a PITest report. The step fails, naming the file, if one has malformed XML, does not have `<mutations>` as its only top-level element, or has a mutant with a missing or empty `mutatedClass`, `sourceFile`, `status`, or `detected`.
 
@@ -45,7 +46,7 @@ The action finds its comment by a hidden `<!-- mutation-report {header} -->` mar
 
 The comment's heading is "Mutation Testing" when `header` is `pitest`. Any other value follows in parentheses, so `nightly` gives "Mutation Testing (nightly)".
 
-The comment has an overall table and a table with one row per source file. A collapsed legend below the tables explains the two ratio columns and the 🍏 or 🍎 mark. A row links the file's name to the file at the pull request's head commit when the file was found. Files with the highest test strength come first, and files with the same strength sort by name, then by package path. Files whose strength is `n/a` come last. Nested classes count toward their outer class's file.
+The comment has an overall table and a table with one row per source file. A collapsed legend below the tables explains the two ratio columns and the 🍏 or 🍎 mark. A [comparison](#comparing-with-reference-reports) has no mark, and its legend explains the arrows and the Change columns instead. A row links the file's name to the file at the pull request's head commit when the file was found. Files with the highest test strength come first, and files with the same strength sort by name, then by package path. Files whose strength is `n/a` come last. Nested classes count toward their outer class's file.
 
 GitHub limits a comment to 65,536 characters. When the comment would be longer, the file table leaves out as few rows as it can from the top, so files with the highest test strength go first and files whose strength is `n/a` go last. A line above the file table says how many files are missing. The file table is left out if no row fits. The overall table still counts every file, and the legend is always kept.
 
@@ -56,6 +57,76 @@ Each mutant is killed, survived, or without coverage. A killed mutant is one PIT
 | Mutation coverage | Killed mutants out of all mutants.                                                                                            |
 | Test strength     | Killed mutants out of killed and survived, so mutants without coverage do not count. It shows `n/a (0/0)` when both are zero. |
 | (unnamed)         | 🍏 for a test strength of 80% or more, and 🍎 below that or for `n/a`.                                                        |
+
+## Comparing with reference reports
+
+With `reference-reports` set, both tables show how the numbers differ from a second set of PITest reports, the reference, which usually comes from the base branch. The action does not produce or download these reports. The calling workflow puts them on the runner, for example from an artifact or a cache. Reference reports must not match `reports`, or they are counted as this pull request's results.
+
+In this example, one workflow runs on pull requests and on pushes to the base branch. A push uploads its reports as an artifact, and a pull request downloads the artifact from the latest successful push run on its base branch. The workflow file is `build.yml`, so change that name to match yours. The upload path is for Gradle, and Maven's is `**/target/pit-reports/mutations.xml`.
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write
+  actions: read # To download an artifact from another run.
+
+# After checkout and the PITest step:
+- name: Upload the reference reports
+  if: github.event_name == 'push'
+  uses: actions/upload-artifact@v7
+  with:
+    name: pitest-reports
+    path: "**/build/reports/pitest/mutations.xml"
+
+- name: Find the base branch's run
+  if: github.event_name == 'pull_request'
+  id: base
+  env:
+    GH_TOKEN: ${{ github.token }}
+    BASE_REF: ${{ github.base_ref }}
+  run: |
+    id=$(gh run list --workflow build.yml --branch "$BASE_REF" --event push \
+      --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+    echo "run-id=$id" >> "$GITHUB_OUTPUT"
+
+- name: Download the reference reports
+  if: steps.base.outputs.run-id != ''
+  continue-on-error: true
+  uses: actions/download-artifact@v8
+  with:
+    name: pitest-reports
+    path: ${{ runner.temp }}/reference
+    run-id: ${{ steps.base.outputs.run-id }}
+    github-token: ${{ github.token }}
+
+- name: Add mutation results to PR
+  if: github.event_name == 'pull_request'
+  uses: coordinatekit/mutation-report@v1
+  with:
+    reference-reports: ${{ runner.temp }}/reference/**/mutations.xml
+```
+
+The download goes to the runner's temporary folder, outside the workspace, so the default `reports` glob cannot match the reference reports. The base branch's run has to mutate the classes that the pull request's run mutates, because a file missing from the reference shows as `new`.
+
+The latest successful run may not match the base code that the pull request is tested with. It is older while a newer run is in progress or after one fails, and the other changes in between then show as the pull request's own. With no successful run, the download is skipped. With `continue-on-error`, a failed download, such as of an expired artifact, does not fail the job. In both cases the comment has no comparison, as described at the end of this section. `continue-on-error` hides every cause of a failed download, so check that step's log when a comparison is unexpectedly missing.
+
+The columns are `Mutation coverage`, `Change`, `Test strength`, and `Change`. A ratio cell such as `80.0% → 90.0% (9/10)` gives the reference's percentage, then this pull request's percentage and counts. There is no 🍏 or 🍎 column. Rows keep the usual order, which goes by this pull request's test strength.
+
+Files pair by package path and name, such as `org/example/Banner.java`, and the action compares each file's counts without matching individual mutants. Every file in `reports` has a row, and a file found only in the reference is left out. The overall row compares every file in `reports` with the reference counts for those same files, counting each package path once. A new file therefore adds to this pull request's side only, and a file found only in the reference adds to neither side. When no file is in the reference, the overall row's ratio cells start with `n/a →` and its Change cells show `n/a`.
+
+A change is the difference in percentage points, computed from the exact ratios and rounded to one decimal place. The percentages beside it are rounded down, so subtracting them can give a slightly different number: `0.0% → 66.6% (2/3)` has a change of `+66.7`.
+
+| Change cell | Meaning                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| `⬆️ +10.0`  | The ratio improved.                                                                         |
+| `⬇️ -3.2`   | The ratio declined.                                                                         |
+| `➖ 0.0`    | The change rounds to 0.0.                                                                   |
+| `new`       | The file is not in the reference, and its ratio cells show only this pull request's values. |
+| `n/a`       | The ratio is `n/a` on at least one side.                                                    |
+
+Two modules' reports can hold the same package path. A comparison merges those rows and adds up their counts. The merged row links to the file only if the search found the same file for each of them, and otherwise shows the package path without a link. Without `reference-reports`, each report keeps its own rows.
+
+If the `reference-reports` glob matches no report, or the matched reports hold no mutants, the action logs a warning. The comment then has no comparison, and a line under the overall table says why. That line counts toward the comment's size limit and is always kept. A reference report that the action cannot read as a PITest report fails the step, naming the file, as one in `reports` does.
 
 ## Development
 

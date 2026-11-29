@@ -16,6 +16,8 @@
 import { XMLParser } from "fast-xml-parser";
 
 import {
+  change,
+  compareTo,
   coverage,
   overall,
   plainRows,
@@ -54,6 +56,12 @@ export interface FileCounts extends Counts {
  * from the repository root with `/` separators, or `null` when there is no single file to link.
  */
 export type Locate = (source: string) => string | null;
+
+/** What `render` compares the files with. It is `empty` when the reports matching `pattern` hold no mutants. */
+export type Reference =
+  | { kind: "none" }
+  | { kind: "empty"; pattern: string }
+  | { kind: "files"; files: FileCounts[] };
 
 /** The lowest test strength that is marked as passing. */
 const THRESHOLD = 0.8;
@@ -97,6 +105,20 @@ const PLAIN: Layout = {
     COVERAGE_LINE,
     STRENGTH_LINE,
     `🍏 means a test strength of ${THRESHOLD * 100}% or more. 🍎 means less than ${THRESHOLD * 100}%, or no mutant was reached.`,
+    KILLED_LINE,
+  ],
+};
+
+const COMPARISON: Layout = {
+  columns: [
+    ...comparisonColumns("Mutation coverage", coverage),
+    ...comparisonColumns("Test strength", strength),
+  ],
+  legend: [
+    COVERAGE_LINE,
+    STRENGTH_LINE,
+    "`80.0% → 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
+    "**Change**: the difference in percentage points, rounded to one decimal place. ⬆️ is an improvement, ⬇️ a decline, and ➖ no change. `new` means the file is not in the reference, and `n/a` means one side had no mutant reached by a test.",
     KILLED_LINE,
   ],
 };
@@ -221,40 +243,56 @@ export function linkTarget(
   return { repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`, sha };
 }
 
+/** Why there is no comparison when the reference reports matching `pattern` hold no mutants. */
+export function emptyReferenceNote(pattern: string): string {
+  return `No mutants were found in the reference reports matching \`${pattern}\`, so there is no comparison.`;
+}
+
 /**
  * Renders the overall and per-file tables, or returns `null` when there are no mutants. A file with a path links its
- * name to the file, and a file without one shows its `source` as plain text. To fit within `maxLength`, it
- * leaves out as few file rows as it can from the top of the table and adds a line between the two tables saying how
- * many. It omits the file table if no row remains. The overall row counts every file. The output ends with a collapsed
- * legend, which is never left out and counts toward the length check. With every row left out, the result can still be
- * longer than `maxLength`.
+ * name to the file, and a file without one shows its `source` as plain text. With a `files` reference, both tables
+ * compare the files with it, joined as `compareTo` describes. With an `empty` one, there is no comparison, and a line
+ * under the overall table says why.
+ *
+ * <p>To fit within `maxLength`, it leaves out as few file rows as it can from the top of the table and adds a line
+ * between the two tables saying how many. It omits the file table if no row remains. The overall row counts every file
+ * in `files`. The output ends with a collapsed legend. The legend and the line about the reference are never left out
+ * and count toward the length check. With every row left out, the result can still be longer than `maxLength`.
  */
 export function render(
   repositoryUrl: string,
   sha: string,
   files: FileCounts[],
+  reference: Reference,
   maxLength: number,
 ): string | null {
   if (files.length === 0) {
     return null;
   }
-  const layout = PLAIN;
-  const fileRows = plainRows(files);
+  const compared = reference.kind === "files";
+  const layout = compared ? COMPARISON : PLAIN;
+  const fileRows = compared
+    ? compareTo(files, reference.files)
+    : plainRows(files);
   const link = (path: string) =>
     `${repositoryUrl}/blob/${sha}/${encodePath(path)}`;
   const summary = [
     tableHeader("Overall", layout.columns),
-    tableRow(overall(fileRows, false), layout.columns, link),
+    tableRow(overall(fileRows, compared), layout.columns, link),
   ].join("\n");
   const rows = fileRows
     .toSorted(byStrengthThenName)
     .map((row) => tableRow(row, layout.columns, link));
-  return fit(summary, rows, layout, maxLength);
+  const above =
+    reference.kind === "empty"
+      ? [summary, emptyReferenceNote(reference.pattern)]
+      : [summary];
+  return fit(above, rows, layout, maxLength);
 }
 
-/** Puts the file table under `summary`, leaving rows off its top as `render` describes. */
+/** Puts the file table under the `lead` blocks, leaving rows off its top as `render` describes. */
 function fit(
-  summary: string,
+  lead: string[],
   rows: string[],
   layout: Layout,
   maxLength: number,
@@ -264,14 +302,14 @@ function fit(
   // The length of the rows still kept, counting the newline before each one.
   let rowsLength = rows.reduce((sum, row) => sum + row.length + 1, 0);
   for (let dropped = 0; dropped < rows.length; dropped++) {
-    const above = dropped === 0 ? [summary] : [summary, omittedLine(dropped)];
+    const above = dropped === 0 ? lead : [...lead, omittedLine(dropped)];
     const top = [...above, fileHeader].join("\n\n");
     if (top.length + rowsLength + tail.length <= maxLength) {
       return [top, ...rows.slice(dropped)].join("\n") + tail;
     }
     rowsLength -= rows[dropped].length + 1;
   }
-  return `${summary}\n\n${omittedLine(rows.length)}${tail}`;
+  return [...lead, omittedLine(rows.length)].join("\n\n") + tail;
 }
 
 /** The collapsed explanation below the tables. GitHub needs its blank lines to render the list as Markdown. */
@@ -349,6 +387,49 @@ function percent({ numerator, denominator }: Ratio): string {
 /** The percentage followed by its counts, such as `83.3% (5/6)` or `n/a (0/0)`. */
 function fraction(ratio: Ratio): string {
   return `${percent(ratio)} (${ratio.numerator}/${ratio.denominator})`;
+}
+
+function comparisonColumns(
+  header: string,
+  metric: (counts: Counts) => Ratio,
+): Column[] {
+  return [
+    { header, align: "right", cell: (row) => transition(row, metric) },
+    {
+      header: "Change",
+      align: "left",
+      cell: (row) => changeCell(row, metric),
+    },
+  ];
+}
+
+/**
+ * The reference's percentage and then the current fraction, such as `80.0% → 90.0% (9/10)`, or only the current fraction
+ * without a reference.
+ */
+function transition(row: Row, metric: (counts: Counts) => Ratio): string {
+  const current = fraction(metric(row.current));
+  return row.reference === null
+    ? current
+    : `${percent(metric(row.reference))} → ${current}`;
+}
+
+/** The `change` rounded to one decimal place behind an arrow, `new` without a reference, or `n/a`. */
+function changeCell(row: Row, metric: (counts: Counts) => Ratio): string {
+  if (row.reference === null) {
+    return "new";
+  }
+  const points = change(row, metric);
+  if (points === null) {
+    return "n/a";
+  }
+  // Rounding the size alone treats a rise and a fall of the same size alike.
+  const tenths = Math.round(Math.abs(points) * 10);
+  if (tenths === 0) {
+    return "➖ 0.0";
+  }
+  const size = (tenths / 10).toFixed(1);
+  return points > 0 ? `⬆️ +${size}` : `⬇️ -${size}`;
 }
 
 function tableHeader(first: string, columns: Column[]): string {

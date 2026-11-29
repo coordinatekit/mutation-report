@@ -28863,6 +28863,18 @@ function strength(counts) {
     denominator: counts.killed + counts.survived
   };
 }
+function change(row, metric) {
+  if (row.reference === null) {
+    return null;
+  }
+  const after = metric(row.current);
+  const before = metric(row.reference);
+  if (after.denominator === 0 || before.denominator === 0) {
+    return null;
+  }
+  const difference = after.numerator * before.denominator - before.numerator * after.denominator;
+  return difference * 100 / (after.denominator * before.denominator);
+}
 function plainRows(files) {
   return files.map((file) => ({
     label: { kind: "file", source: file.source, path: file.path },
@@ -28870,12 +28882,34 @@ function plainRows(files) {
     reference: null
   }));
 }
+function compareTo(current, reference) {
+  const references = mergeBySource(reference);
+  return plainRows([...mergeBySource(current).values()]).map((row) => {
+    const match = references.get(row.label.source);
+    return { ...row, reference: match === void 0 ? null : sum([match]) };
+  });
+}
 function overall(rows, compared) {
   return {
     label: { kind: "overall" },
     current: sum(rows.map((row) => row.current)),
     reference: compared ? sum(rows.flatMap((row) => row.reference ?? [])) : null
   };
+}
+function mergeBySource(files) {
+  const merged = /* @__PURE__ */ new Map();
+  for (const file of files) {
+    const earlier = merged.get(file.source);
+    merged.set(
+      file.source,
+      earlier === void 0 ? file : {
+        source: file.source,
+        path: earlier.path === file.path ? file.path : null,
+        ...sum([earlier, file])
+      }
+    );
+  }
+  return merged;
 }
 function sum(counts) {
   const total = { killed: 0, survived: 0, noCoverage: 0 };
@@ -28910,6 +28944,19 @@ var PLAIN = {
     COVERAGE_LINE,
     STRENGTH_LINE,
     `\u{1F34F} means a test strength of ${THRESHOLD * 100}% or more. \u{1F34E} means less than ${THRESHOLD * 100}%, or no mutant was reached.`,
+    KILLED_LINE
+  ]
+};
+var COMPARISON = {
+  columns: [
+    ...comparisonColumns("Mutation coverage", coverage),
+    ...comparisonColumns("Test strength", strength)
+  ],
+  legend: [
+    COVERAGE_LINE,
+    STRENGTH_LINE,
+    "`80.0% \u2192 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
+    "**Change**: the difference in percentage points, rounded to one decimal place. \u2B06\uFE0F is an improvement, \u2B07\uFE0F a decline, and \u2796 no change. `new` means the file is not in the reference, and `n/a` means one side had no mutant reached by a test.",
     KILLED_LINE
   ]
 };
@@ -28994,37 +29041,40 @@ function linkTarget(serverUrl, repo, pullRequest) {
   }
   return { repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`, sha };
 }
-function render(repositoryUrl, sha, files, maxLength) {
+function emptyReferenceNote(pattern) {
+  return `No mutants were found in the reference reports matching \`${pattern}\`, so there is no comparison.`;
+}
+function render(repositoryUrl, sha, files, reference, maxLength) {
   if (files.length === 0) {
     return null;
   }
-  const layout = PLAIN;
-  const fileRows = plainRows(files);
+  const compared = reference.kind === "files";
+  const layout = compared ? COMPARISON : PLAIN;
+  const fileRows = compared ? compareTo(files, reference.files) : plainRows(files);
   const link = (path) => `${repositoryUrl}/blob/${sha}/${encodePath(path)}`;
   const summary2 = [
     tableHeader("Overall", layout.columns),
-    tableRow(overall(fileRows, false), layout.columns, link)
+    tableRow(overall(fileRows, compared), layout.columns, link)
   ].join("\n");
   const rows = fileRows.toSorted(byStrengthThenName).map((row) => tableRow(row, layout.columns, link));
-  return fit(summary2, rows, layout, maxLength);
+  const above = reference.kind === "empty" ? [summary2, emptyReferenceNote(reference.pattern)] : [summary2];
+  return fit(above, rows, layout, maxLength);
 }
-function fit(summary2, rows, layout, maxLength) {
+function fit(lead, rows, layout, maxLength) {
   const fileHeader = tableHeader("File", layout.columns);
   const tail = `
 
 ${legend(layout.legend)}`;
   let rowsLength = rows.reduce((sum2, row) => sum2 + row.length + 1, 0);
   for (let dropped = 0; dropped < rows.length; dropped++) {
-    const above = dropped === 0 ? [summary2] : [summary2, omittedLine(dropped)];
+    const above = dropped === 0 ? lead : [...lead, omittedLine(dropped)];
     const top = [...above, fileHeader].join("\n\n");
     if (top.length + rowsLength + tail.length <= maxLength) {
       return [top, ...rows.slice(dropped)].join("\n") + tail;
     }
     rowsLength -= rows[dropped].length + 1;
   }
-  return `${summary2}
-
-${omittedLine(rows.length)}${tail}`;
+  return [...lead, omittedLine(rows.length)].join("\n\n") + tail;
 }
 function legend(lines) {
   const bullets = lines.map((line) => `- ${line}`).join("\n");
@@ -29076,6 +29126,35 @@ function percent({ numerator, denominator }) {
 }
 function fraction(ratio) {
   return `${percent(ratio)} (${ratio.numerator}/${ratio.denominator})`;
+}
+function comparisonColumns(header, metric) {
+  return [
+    { header, align: "right", cell: (row) => transition(row, metric) },
+    {
+      header: "Change",
+      align: "left",
+      cell: (row) => changeCell(row, metric)
+    }
+  ];
+}
+function transition(row, metric) {
+  const current = fraction(metric(row.current));
+  return row.reference === null ? current : `${percent(metric(row.reference))} \u2192 ${current}`;
+}
+function changeCell(row, metric) {
+  if (row.reference === null) {
+    return "new";
+  }
+  const points = change(row, metric);
+  if (points === null) {
+    return "n/a";
+  }
+  const tenths = Math.round(Math.abs(points) * 10);
+  if (tenths === 0) {
+    return "\u2796 0.0";
+  }
+  const size = (tenths / 10).toFixed(1);
+  return points > 0 ? `\u2B06\uFE0F +${size}` : `\u2B07\uFE0F -${size}`;
 }
 function tableHeader(first, columns) {
   const headers = tableLine([first, ...columns.map((column) => column.header)]);
@@ -29169,6 +29248,7 @@ async function run2() {
     return;
   }
   const pattern = getInput("reports", { required: true });
+  const referencePattern = getInput("reference-reports");
   const header = getInput("header", { required: true });
   const token = getInput("github-token", { required: true });
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
@@ -29194,18 +29274,33 @@ async function run2() {
       `${unfound} source file(s) were not found in the repository, so their rows have no link.`
     );
   }
+  let read = `${reports.length} report(s)`;
+  let reference = { kind: "none" };
+  if (referencePattern !== "") {
+    const referenceReports = await readReports(referencePattern, root);
+    read += ` and ${referenceReports.length} reference report(s)`;
+    const referenceFiles = referenceReports.flatMap(
+      (report) => tally(parse3(report.xml, report.path), () => null)
+    );
+    if (referenceFiles.length === 0) {
+      warning(emptyReferenceNote(referencePattern));
+      reference = { kind: "empty", pattern: referencePattern };
+    } else {
+      reference = { kind: "files", files: referenceFiles };
+    }
+  }
   const { repositoryUrl, sha } = linkTarget(
     context2.serverUrl,
     context2.repo,
     context2.payload.pull_request
   );
-  const body = render(repositoryUrl, sha, files, bodyLimit(header));
+  const body = render(repositoryUrl, sha, files, reference, bodyLimit(header));
   const outcome = await upsert(
     commentClient(getOctokit(token), context2.issue),
     header,
     body
   );
-  info(`Read ${reports.length} report(s); comment ${outcome}.`);
+  info(`Read ${read}; comment ${outcome}.`);
 }
 try {
   await run2();
