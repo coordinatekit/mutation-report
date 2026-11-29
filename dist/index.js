@@ -24577,12 +24577,21 @@ async function upsert(client, header, body) {
     header,
     body ?? "Nothing to report for the latest push."
   );
-  if (previous === void 0) {
-    await client.create(text);
-    return "created";
+  try {
+    if (previous === void 0) {
+      await client.create(text);
+      return "created";
+    }
+    await client.update(previous.id, text);
+    return "updated";
+  } catch (error2) {
+    const action = previous === void 0 ? "create" : "update";
+    const message = error2 instanceof Error ? error2.message : String(error2);
+    throw new Error(
+      `Failed to ${action} the "${header}" comment: ${message}. Check that the token has pull-requests: write; a fork pull request's token is read-only.`,
+      { cause: error2 }
+    );
   }
-  await client.update(previous.id, text);
-  return "updated";
 }
 
 // src/gather.ts

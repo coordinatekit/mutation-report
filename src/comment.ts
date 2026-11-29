@@ -86,10 +86,19 @@ export async function upsert(
     header,
     body ?? "Nothing to report for the latest push.",
   );
-  if (previous === undefined) {
-    await client.create(text);
-    return "created";
+  try {
+    if (previous === undefined) {
+      await client.create(text);
+      return "created";
+    }
+    await client.update(previous.id, text);
+    return "updated";
+  } catch (error) {
+    const action = previous === undefined ? "create" : "update";
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Failed to ${action} the "${header}" comment: ${message}. Check that the token has pull-requests: write; a fork pull request's token is read-only.`,
+      { cause: error },
+    );
   }
-  await client.update(previous.id, text);
-  return "updated";
 }

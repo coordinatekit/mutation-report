@@ -31,13 +31,25 @@ class FakeClient implements CommentClient {
   readonly created: string[] = [];
   readonly updated: { id: number; body: string }[] = [];
   private readonly comments: PullRequestComment[];
+  private readonly login: string;
+  private readonly writeError: Error | undefined;
 
-  constructor(...comments: PullRequestComment[]) {
+  constructor({
+    comments = [],
+    login = "github-actions[bot]",
+    writeError,
+  }: {
+    comments?: PullRequestComment[];
+    login?: string;
+    writeError?: Error;
+  } = {}) {
     this.comments = comments;
+    this.login = login;
+    this.writeError = writeError;
   }
 
   async viewer(): Promise<string> {
-    return "github-actions[bot]";
+    return this.login;
   }
 
   async list(): Promise<PullRequestComment[]> {
@@ -45,10 +57,16 @@ class FakeClient implements CommentClient {
   }
 
   async create(body: string): Promise<void> {
+    if (this.writeError !== undefined) {
+      throw this.writeError;
+    }
     this.created.push(body);
   }
 
   async update(id: number, body: string): Promise<void> {
+    if (this.writeError !== undefined) {
+      throw this.writeError;
+    }
     this.updated.push({ id, body });
   }
 }
@@ -112,7 +130,7 @@ describe("upsert", () => {
   });
 
   it("updates the existing comment", async () => {
-    const client = new FakeClient(comment(7));
+    const client = new FakeClient({ comments: [comment(7)] });
 
     const outcome = await upsert(client, "pitest", "tables");
 
@@ -123,8 +141,42 @@ describe("upsert", () => {
     assert.deepEqual(client.created, []);
   });
 
+  it("updates a comment whose author is the viewer's exact login", async () => {
+    const client = new FakeClient({
+      comments: [comment(7, { author: "octocat" })],
+      login: "octocat",
+    });
+
+    const outcome = await upsert(client, "pitest", "tables");
+
+    assert.equal(outcome, "updated");
+    assert.deepEqual(
+      client.updated.map((update) => update.id),
+      [7],
+    );
+    assert.deepEqual(client.created, []);
+  });
+
+  for (const [action, comments] of [
+    ["create", []],
+    ["update", [comment(7)]],
+  ] as const) {
+    it(`explains a failure to ${action} the comment`, async () => {
+      const cause = new Error("Resource not accessible by integration");
+      const client = new FakeClient({
+        comments: [...comments],
+        writeError: cause,
+      });
+
+      await assert.rejects(upsert(client, "pitest", "tables"), {
+        message: `Failed to ${action} the "pitest" comment: Resource not accessible by integration. Check that the token has pull-requests: write; a fork pull request's token is read-only.`,
+        cause,
+      });
+    });
+  }
+
   it("updates the existing comment to say there is nothing to report", async () => {
-    const client = new FakeClient(comment(7));
+    const client = new FakeClient({ comments: [comment(7)] });
 
     const outcome = await upsert(client, "pitest", null);
 
@@ -148,7 +200,7 @@ describe("upsert", () => {
   });
 
   it("takes the first matching comment", async () => {
-    const client = new FakeClient(comment(1), comment(2));
+    const client = new FakeClient({ comments: [comment(1), comment(2)] });
 
     await upsert(client, "pitest", "tables");
 
@@ -167,7 +219,7 @@ describe("upsert", () => {
     ],
   ] as const) {
     it(`ignores ${description}`, async () => {
-      const client = new FakeClient(comment(1, overrides));
+      const client = new FakeClient({ comments: [comment(1, overrides)] });
 
       const outcome = await upsert(client, "pitest", "tables");
 
