@@ -1,17 +1,19 @@
 name: Mutation Testing Report
 description: >-
-  Comments on a pull request with the results in PITest's mutations.xml reports. Run it after PITest succeeds; not under
-  if: always(), where a failed run would leave no reports and the comment would say there is nothing to report.
+  Writes the results in PITest's mutations.xml reports to the job summary on every run. A pull_request run also posts
+  them in a pull request comment. Run it after PITest succeeds; not under if: always(), where a failed run would leave
+  no reports and the action would report no results.
 
 inputs:
   github-token:
-    description: Token that posts the comment. It needs the pull-requests write permission.
+    description: >-
+      Token that posts the comment. It needs the pull-requests write permission only to comment on a pull request.
     required: false
     default: ${{ github.token }}
   header:
     description: >-
-      Keys the comment, so that two uses on one pull request keep separate comments. The comment's heading shows any value
-      other than the default, pitest.
+      Keys the comment, so that two uses on one pull request keep separate comments. It also titles the job summary. Both
+      headings show any value other than the default, pitest.
     required: false
     default: pitest
   mutation-coverage-threshold:

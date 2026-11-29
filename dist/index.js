@@ -20333,6 +20333,7 @@ var Summary = class {
   }
 };
 var _summary = new Summary();
+var summary = _summary;
 
 // node_modules/@actions/core/lib/platform.js
 import os2 from "os";
@@ -20375,6 +20376,9 @@ function error(message, properties = {}) {
 }
 function warning(message, properties = {}) {
   issueCommand("warning", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
+}
+function notice(message, properties = {}) {
+  issueCommand("notice", toCommandProperties(properties), message instanceof Error ? message.toString() : message);
 }
 function info(message) {
   process.stdout.write(message + os3.EOL);
@@ -24547,53 +24551,6 @@ function getOctokit(token, options, ...additionalPlugins) {
   return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 
-// src/comment.ts
-var MAX_LENGTH = 65536;
-function marker(header) {
-  return `<!-- mutation-report ${header} -->`;
-}
-function heading(header) {
-  return header === "pitest" ? "### Mutation Testing" : `### Mutation Testing (${header})`;
-}
-function assemble(header, body) {
-  return `${heading(header)}
-
-${body}
-${marker(header)}`;
-}
-function bodyLimit(header) {
-  return MAX_LENGTH - assemble(header, "").length;
-}
-async function upsert(client, header, body) {
-  const tag = marker(header);
-  const login = (await client.viewer()).replace("[bot]", "");
-  const previous = (await client.list()).find(
-    (comment) => comment.author === login && !comment.minimized && comment.body.includes(tag)
-  );
-  if (previous === void 0 && body === null) {
-    return "skipped";
-  }
-  const text = assemble(
-    header,
-    body ?? "Nothing to report for the latest push."
-  );
-  try {
-    if (previous === void 0) {
-      await client.create(text);
-      return "created";
-    }
-    await client.update(previous.id, text);
-    return "updated";
-  } catch (error2) {
-    const action = previous === void 0 ? "create" : "update";
-    const message = error2 instanceof Error ? error2.message : String(error2);
-    throw new Error(
-      `Failed to ${action} the "${header}" comment: ${message}. Check that the token has pull-requests: write; a fork pull request's token is read-only.`,
-      { cause: error2 }
-    );
-  }
-}
-
 // src/gather.ts
 import { glob, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -24615,7 +24572,60 @@ function overlapMessage(paths) {
   return `Reference reports must not match \`reports\`, but ${count}${paths[0]}.`;
 }
 
+// src/output.ts
+var MAX_LENGTH = 65536;
+function marker(header) {
+  return `<!-- mutation-report ${header} -->`;
+}
+function heading(header) {
+  return header === "pitest" ? "### Mutation Testing" : `### Mutation Testing (${header})`;
+}
+function commentText(header, body) {
+  return `${heading(header)}
+
+${body ?? "Nothing to report for the latest push."}
+${marker(header)}`;
+}
+function bodyLimit(header) {
+  return MAX_LENGTH - commentText(header, "").length;
+}
+function noMutantsNote(pattern) {
+  return `No mutants were found in the reports matching \`${pattern}\`.`;
+}
+function summaryText(header, body, pattern) {
+  return `${heading(header)}
+
+${body ?? noMutantsNote(pattern)}
+`;
+}
+
 // src/github.ts
+async function upsertComment(client, header, body) {
+  const tag = marker(header);
+  const login = (await client.viewer()).replace("[bot]", "");
+  const previous = (await client.list()).find(
+    (comment) => comment.author === login && !comment.minimized && comment.body.includes(tag)
+  );
+  if (previous === void 0 && body === null) {
+    return "skipped";
+  }
+  const text = commentText(header, body);
+  try {
+    if (previous === void 0) {
+      await client.create(text);
+      return "created";
+    }
+    await client.update(previous.id, text);
+    return "updated";
+  } catch (error2) {
+    const action = previous === void 0 ? "create" : "update";
+    const message = error2 instanceof Error ? error2.message : String(error2);
+    throw new Error(
+      `Failed to ${action} the "${header}" comment: ${message}. Check that the token has pull-requests: write; a fork pull request's token is read-only.`,
+      { cause: error2 }
+    );
+  }
+}
 function commentClient(api, pr) {
   const { owner, repo, number } = pr;
   return {
@@ -28952,7 +28962,7 @@ function plainLayout(threshold) {
     legend: [COVERAGE_LINE, STRENGTH_LINE, circleLine(threshold), KILLED_LINE]
   };
 }
-function comparisonLayout(threshold) {
+function comparisonLayout(threshold, subject) {
   return {
     columns: [
       ...comparisonColumns("Mutation coverage", coverage, threshold),
@@ -28961,10 +28971,10 @@ function comparisonLayout(threshold) {
     legend: [
       COVERAGE_LINE,
       STRENGTH_LINE,
-      `${circleLine(threshold)} In a comparison, the circle judges this pull request's value.`,
-      "`80.0% \u2192 90.0%` shows the reference reports' value, then this pull request's. A file not in the reference shows only its own value.",
+      `${circleLine(threshold)} In a comparison, the circle judges this ${subject}'s value.`,
+      `\`80.0% \u2192 90.0%\` shows the reference reports' value, then this ${subject}'s. A file not in the reference shows only its own value.`,
       "**Change**: the difference in percentage points, rounded to one decimal place. \u2B06\uFE0F is an improvement, \u2B07\uFE0F a decline, and \u2796 a change that rounds to 0.0. `new` means the file is not in the reference, and `n/a` means one side had no mutants (Mutation coverage) or no mutant reached by a test (Test strength).",
-      "The overall row's reference value counts only the files in this pull request's results, so it can differ from the reference reports' own total.",
+      `The overall row's reference value counts only the files in this ${subject}'s results, so it can differ from the reference reports' own total.`,
       KILLED_LINE
     ]
   };
@@ -29043,12 +29053,15 @@ function tally(mutations, locate) {
   }
   return [...files.values()];
 }
-function linkTarget(serverUrl, repo, pullRequest) {
-  const sha = pullRequest?.head?.sha;
-  if (sha === void 0) {
+function linkTarget(serverUrl, repo, pullRequest, sha) {
+  const commit = pullRequest === void 0 ? sha : pullRequest.head?.sha;
+  if (commit === void 0) {
     throw new Error("The pull_request event payload has no head SHA.");
   }
-  return { repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`, sha };
+  return {
+    repositoryUrl: `${serverUrl}/${repo.owner}/${repo.repo}`,
+    sha: commit
+  };
 }
 function emptyReferenceNote(pattern) {
   return `No mutants were found in the reference reports matching \`${pattern}\`, so there is no comparison.`;
@@ -29067,7 +29080,7 @@ function render(repositoryUrl, sha, files, reference, options) {
     return null;
   }
   const compared = reference.kind === "files";
-  const layout = compared ? comparisonLayout(options.threshold) : plainLayout(options.threshold);
+  const layout = compared ? comparisonLayout(options.threshold, options.subject) : plainLayout(options.threshold);
   const fileRows = compared ? compareTo(files, reference.files) : plainRows(files);
   const link = (path) => `${repositoryUrl}/blob/${sha}/${encodePath(path)}`;
   const summary2 = [
@@ -29105,7 +29118,7 @@ ${bullets}
 }
 function omittedLine(count) {
   const subject = count === 1 ? "One file with the highest test strength is" : `${count} files with the highest test strength are`;
-  return `${subject} not shown, to keep the comment within GitHub's size limit.`;
+  return `${subject} not shown, to keep the report within GitHub's size limit.`;
 }
 function byStrengthThenName(first, second) {
   const a = share(strength(first.current));
@@ -29260,10 +29273,7 @@ function baseName(path) {
 
 // src/main.ts
 async function run2() {
-  if (context2.eventName !== "pull_request") {
-    setFailed("mutation-report runs only on pull_request events.");
-    return;
-  }
+  const pullRequest = context2.eventName === "pull_request";
   const pattern = getInput("reports", { required: true });
   const referencePattern = getInput("reference-reports");
   const header = getInput("header", { required: true });
@@ -29316,18 +29326,32 @@ async function run2() {
   const { repositoryUrl, sha } = linkTarget(
     context2.serverUrl,
     context2.repo,
-    context2.payload.pull_request
+    context2.payload.pull_request,
+    context2.sha
   );
   const body = render(repositoryUrl, sha, files, reference, {
     threshold,
-    maxLength: bodyLimit(header)
+    maxLength: bodyLimit(header),
+    subject: pullRequest ? "pull request" : "run"
   });
-  const outcome = await upsert(
-    commentClient(getOctokit(token), context2.issue),
-    header,
-    body
-  );
-  info(`Read ${read}; comment ${outcome}.`);
+  let results = `Read ${read}`;
+  try {
+    await summary.addRaw(summaryText(header, body, pattern)).write();
+    results += "; job summary written";
+  } catch (error2) {
+    const message = error2 instanceof Error ? error2.message : String(error2);
+    notice(`The job summary was not written: ${message}`);
+    results += "; job summary not written";
+  }
+  if (pullRequest) {
+    const outcome = await upsertComment(
+      commentClient(getOctokit(token), context2.issue),
+      header,
+      body
+    );
+    results += `; comment ${outcome}`;
+  }
+  info(`${results}.`);
 }
 try {
   await run2();

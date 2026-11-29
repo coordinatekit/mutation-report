@@ -13,7 +13,66 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { CommentClient, PullRequestComment } from "./comment.ts";
+import { commentText, marker } from "./output.ts";
+
+/** A comment on the pull request. */
+export interface PullRequestComment {
+  id: number;
+  body: string;
+  author: string;
+  minimized: boolean;
+}
+
+/** The operations on one pull request's comments. */
+export interface CommentClient {
+  /** The login the token acts as, which for an app token ends in `[bot]`. */
+  viewer(): Promise<string>;
+  /** Every comment, oldest first. */
+  list(): Promise<PullRequestComment[]>;
+  create(body: string): Promise<void>;
+  update(id: number, body: string): Promise<void>;
+}
+
+export type Outcome = "created" | "updated" | "skipped";
+
+/**
+ * Posts `body` in the comment for `header`. A `null` body means there is nothing to report:
+ * an existing comment is updated to say so, and no new comment is created.
+ */
+export async function upsertComment(
+  client: CommentClient,
+  header: string,
+  body: string | null,
+): Promise<Outcome> {
+  const tag = marker(header);
+  // A comment's author login leaves off the suffix that the viewer login has.
+  const login = (await client.viewer()).replace("[bot]", "");
+  const previous = (await client.list()).find(
+    (comment) =>
+      comment.author === login &&
+      !comment.minimized &&
+      comment.body.includes(tag),
+  );
+  if (previous === undefined && body === null) {
+    return "skipped";
+  }
+  const text = commentText(header, body);
+  try {
+    if (previous === undefined) {
+      await client.create(text);
+      return "created";
+    }
+    await client.update(previous.id, text);
+    return "updated";
+  } catch (error) {
+    const action = previous === undefined ? "create" : "update";
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `Failed to ${action} the "${header}" comment: ${message}. Check that the token has pull-requests: write; a fork pull request's token is read-only.`,
+      { cause: error },
+    );
+  }
+}
 
 /** The parts of Octokit that the comment client calls. */
 export interface GitHubApi {
