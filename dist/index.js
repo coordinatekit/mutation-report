@@ -28934,19 +28934,18 @@ var THRESHOLD = 0.8;
 var COVERAGE_LINE = "**Mutation coverage**: the share of all mutants that the tests killed.";
 var STRENGTH_LINE = "**Test strength**: the share of mutants reached by a test that the tests killed. It leaves out mutants in code that no test runs.";
 var KILLED_LINE = "Killed mutants include those that timed out or caused an error, as PITest counts them.";
+function column(header, align, cell) {
+  return { header, align, cell };
+}
 var PLAIN = {
   columns: [
-    {
-      header: "Mutation coverage",
-      align: "left",
-      cell: (row) => fraction(coverage(row.current))
-    },
-    {
-      header: "Test strength",
-      align: "left",
-      cell: (row) => fraction(strength(row.current))
-    },
-    { header: "", align: "center", cell: (row) => mark(strength(row.current)) }
+    column(
+      "Mutation coverage",
+      "left",
+      (row) => fraction(coverage(row.current))
+    ),
+    column("Test strength", "left", (row) => fraction(strength(row.current))),
+    column("", "center", (row) => mark(strength(row.current)))
   ],
   legend: [
     COVERAGE_LINE,
@@ -29138,12 +29137,8 @@ function fraction(ratio) {
 }
 function comparisonColumns(header, metric) {
   return [
-    { header, align: "right", cell: (row) => transition(row, metric) },
-    {
-      header: "Change",
-      align: "left",
-      cell: (row) => changeCell(row, metric)
-    }
+    column(header, "right", (row) => transition(row, metric)),
+    column("Change", "left", (row) => changeCell(row, metric))
   ];
 }
 function transition(row, metric) {
@@ -29166,15 +29161,15 @@ function changeCell(row, metric) {
   return points > 0 ? `\u2B06\uFE0F +${size}` : `\u2B07\uFE0F -${size}`;
 }
 function tableHeader(first, columns) {
-  const headers = tableLine([first, ...columns.map((column) => column.header)]);
-  const alignments = columns.map((column) => ALIGNMENT[column.align]);
+  const headers = tableLine([first, ...columns.map((column2) => column2.header)]);
+  const alignments = columns.map((column2) => ALIGNMENT[column2.align]);
   return `${headers}
 |${[ALIGNMENT.left, ...alignments].join("|")}|`;
 }
 function tableRow(row, columns, link) {
   return tableLine([
     labelCell(row.label, link),
-    ...columns.map((column) => column.cell(row))
+    ...columns.map((column2) => column2.cell(row))
   ]);
 }
 function labelCell(label, link) {

@@ -81,6 +81,18 @@ interface Column {
   cell: (row: Row) => string;
 }
 
+/**
+ * Builds a Column. Pass `cell` through here instead of writing an object literal: coverage names an arrow assigned to a
+ * property after that property, and lcov rejects two functions with the same name in one file.
+ */
+function column(
+  header: string,
+  align: Column["align"],
+  cell: Column["cell"],
+): Column {
+  return { header, align, cell };
+}
+
 /** What both tables show, and the bullet lines of the legend that explains it. */
 interface Layout {
   columns: Column[];
@@ -89,17 +101,11 @@ interface Layout {
 
 const PLAIN: Layout = {
   columns: [
-    {
-      header: "Mutation coverage",
-      align: "left",
-      cell: (row) => fraction(coverage(row.current)),
-    },
-    {
-      header: "Test strength",
-      align: "left",
-      cell: (row) => fraction(strength(row.current)),
-    },
-    { header: "", align: "center", cell: (row) => mark(strength(row.current)) },
+    column("Mutation coverage", "left", (row) =>
+      fraction(coverage(row.current)),
+    ),
+    column("Test strength", "left", (row) => fraction(strength(row.current))),
+    column("", "center", (row) => mark(strength(row.current))),
   ],
   legend: [
     COVERAGE_LINE,
@@ -395,12 +401,8 @@ function comparisonColumns(
   metric: (counts: Counts) => Ratio,
 ): Column[] {
   return [
-    { header, align: "right", cell: (row) => transition(row, metric) },
-    {
-      header: "Change",
-      align: "left",
-      cell: (row) => changeCell(row, metric),
-    },
+    column(header, "right", (row) => transition(row, metric)),
+    column("Change", "left", (row) => changeCell(row, metric)),
   ];
 }
 
