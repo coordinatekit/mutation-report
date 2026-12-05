@@ -15,7 +15,7 @@ repos:
       - id: prettier
         stages: [pre-commit]
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.39.0
+    rev: 0.40.0
     hooks:
       - id: check-github-actions
       - id: check-github-workflows
