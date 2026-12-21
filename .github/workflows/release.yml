@@ -1,0 +1,235 @@
+name: Release
+
+# Cuts a release by hand: commits the regenerated CHANGELOG.md to main, pushes the annotated vX.Y.Z tag, moves the
+# floating major tag, and creates the GitHub Release. RELEASE.md describes the procedure.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without a leading v (e.g., 1.0.0)"
+        type: string
+        required: true
+      dry_run:
+        description: "Run the release up to the push, and show the changelog diff and the tags in the job summary"
+        type: boolean
+        default: false
+
+# The workflow token stays read-only. The release app's token makes every write, because only the app can bypass the
+# rulesets on main and on the release tags.
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# Selects bash with pipefail, so a failing command at the start of a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: v${{ inputs.version }}
+    env:
+      VERSION: ${{ inputs.version }}
+      TAG: v${{ inputs.version }}
+
+    steps:
+      - name: Validate inputs
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow on main, not on $GITHUB_REF"
+            exit 1
+          fi
+          # A prerelease version is refused, because cliff.toml's tag_pattern would ignore its tag.
+          shape='^[0-9]+\.[0-9]+\.[0-9]+$'
+          if [[ ! "$VERSION" =~ $shape ]]; then
+            echo "::error::version must look like 1.0.0, without a leading v or a suffix: '$VERSION'"
+            exit 1
+          fi
+
+      - name: Create App token
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 0
+
+      - name: Check the tag
+        run: |
+          if git rev-parse --quiet --verify "refs/tags/$TAG" > /dev/null; then
+            echo "::error::$TAG already exists"
+            exit 1
+          fi
+          # Only vX.Y.Z tags count, so the floating major tag, such as v1, is not the highest.
+          highest=$(git tag --list | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -n "$highest" ] && [ "$(printf '%s\n%s\n' "$highest" "$TAG" | sort -V | tail -n 1)" != "$TAG" ]; then
+            echo "::error::$TAG is not above the highest existing release, $highest"
+            exit 1
+          fi
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "24"
+
+      # The same checks as the Build workflow, because the release commit is pushed straight to main.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # The action runs the committed bundle, so it has to match the sources.
+      - name: Check bundle
+        run: |
+          if [ -n "$(git status --porcelain -- dist/)" ]; then
+            echo "::error::dist/ is out of date. Run npm run build and commit the result."
+            git diff --stat dist/
+            exit 1
+          fi
+
+      # The changelog diff compares these two directories. The first release has no CHANGELOG.md, so base stays empty.
+      - name: Save the old changelog
+        run: |
+          mkdir -p "$RUNNER_TEMP/changelog/base" "$RUNNER_TEMP/changelog/head"
+          if [ -f CHANGELOG.md ]; then
+            cp CHANGELOG.md "$RUNNER_TEMP/changelog/base/"
+          fi
+
+      - name: Configure git identity
+        env:
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          BOT_ID=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${BOT_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+      # The commit and the tag stay on the runner until the push step.
+      - name: Commit and tag
+        run: |
+          npx git-cliff --tag "$TAG" -o CHANGELOG.md
+          git add CHANGELOG.md
+          git commit -m "chore: release $TAG"
+          git tag -a "$TAG" -m "$TAG"
+          cp CHANGELOG.md "$RUNNER_TEMP/changelog/head/"
+
+      # The Release body is the changelog section without its heading and its link line. A release with no user-visible
+      # changes has an empty body, and stops here, before anything is pushed.
+      - name: Check the notes
+        run: |
+          npx git-cliff --latest --strip header \
+            | awk '!started && /^$/ {next} /^## \[/ {next} /^\[[0-9]+\.[0-9]+\.[0-9]+\]: / {next} {started = 1; print}' \
+            > "$RUNNER_TEMP/release-notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/release-notes.md"; then
+            echo "::error::$TAG has no user-visible changes, so there are no release notes"
+            exit 1
+          fi
+
+      # With no label input, the action makes no API calls, so it works on workflow_dispatch.
+      - name: Changelog diff
+        uses: int128/diff-action@7fbbf09b6d80a50ba592ea396105a57febccb18d # v2.46.0
+        with:
+          base: ${{ runner.temp }}/changelog/base
+          head: ${{ runner.temp }}/changelog/head
+
+      - name: Tag table
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          MAJOR_TAG="v${VERSION%%.*}"
+          new=$(git rev-parse HEAD)
+          # A lightweight tag lists one line, and an annotated tag also lists its commit as "<name>^{}", which comes last.
+          old=$(git ls-remote --tags origin | awk -v ref="refs/tags/$MAJOR_TAG" '$2 == ref || $2 == ref "^{}" {sha = $1} END {print sha}')
+          if [ -n "$old" ]; then
+            major_change="move from \`${old:0:7}\`"
+          else
+            major_change="create"
+          fi
+          {
+            echo "## Tags"
+            echo
+            echo "| Tag | Change | Commit |"
+            echo "| --- | --- | --- |"
+            echo "| \`$TAG\` | create (annotated) | \`${new:0:7}\` |"
+            echo "| \`$MAJOR_TAG\` | $major_change | \`${new:0:7}\` |"
+            if [ "$DRY_RUN" = "true" ]; then
+              echo
+              echo "This was a dry run. The commit exists only on the runner, so the real run's commit will differ."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The push is atomic. If main moved after the checkout, it is rejected and nothing lands.
+      - name: Push
+        if: ${{ !inputs.dry_run }}
+        run: git push --atomic origin main "$TAG"
+
+  # Every step can run again, so "Re-run failed jobs" finishes a half-done release.
+  publish:
+    needs: release
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      TAG: ${{ needs.release.outputs.tag }}
+
+    steps:
+      - name: Create App token
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+          token: ${{ steps.app.outputs.token }}
+          fetch-depth: 0
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: "24"
+
+      # git-cliff comes from the dev dependencies.
+      - name: Install dependencies
+        run: npm ci
+
+      # A lightweight tag, like the existing ones. The first release of a new major version creates it.
+      - name: Move the major tag
+        run: git push --force origin "$(git rev-parse "$TAG^{commit}"):refs/tags/v${VERSION%%.*}"
+
+      - name: Render the notes
+        run: |
+          npx git-cliff --latest --strip header \
+            | awk '!started && /^$/ {next} /^## \[/ {next} /^\[[0-9]+\.[0-9]+\.[0-9]+\]: / {next} {started = 1; print}' \
+            > "$RUNNER_TEMP/release-notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/release-notes.md"; then
+            echo "::error::$TAG has no user-visible changes, so there are no release notes"
+            exit 1
+          fi
+
+      - name: Create the Release
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 \
+            || gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
