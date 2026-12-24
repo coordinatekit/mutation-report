@@ -14,12 +14,12 @@
 !/.gitignore
 !/.pre-commit-config.yaml
 !/.prettierignore
+!/.release-please-manifest.json
 !/action.yml
 !/package.json
 !/package-lock.json
+!/release-please-config.json
 !/tsconfig.json
-!/cliff.toml
 !/dist
 !/src
 !/test
-!/test/fixtures/*.md

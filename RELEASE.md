@@ -1,43 +1,62 @@
 # Releasing
 
-A release is cut by running the `Release` workflow (`.github/workflows/release.yml`) by hand. The workflow commits a regenerated `CHANGELOG.md` to `main`, pushes an annotated `vX.Y.Z` tag, moves the floating `v<major>` tag, and creates a GitHub Release.
+A release of this repository is cut by merging the release pull request that [release-please](https://github.com/googleapis/release-please) keeps open against `main`. The `Release` workflow in `.github/workflows/release.yml` runs on every push to `main`. It opens a pull request with a title like `chore: release 1.2.0`, holding the next version and its changelog entry, and updates that pull request as further changes merge.
 
-## Running a release
+## Cutting a release
 
-1. Open **Actions → Release → Run workflow**.
-2. Choose the `main` branch and enter the version without a leading `v`, such as `1.0.0`.
-3. Tick `dry_run` for the first run and read the job summary. Then run the workflow again with `dry_run` cleared.
+1. Open the release pull request.
+2. Check the version and the new `CHANGELOG.md` entry.
+3. Check that the latest `Build` run on `main` passed. The `Release` workflow does not run the tests or the bundle check, and the release pull request does not trigger `Build`.
+4. Merge the pull request.
 
-The workflow accepts only `X.Y.Z` versions that are above the highest existing `vX.Y.Z` tag. A prerelease version is refused, because the tag pattern in `cliff.toml` ignores it.
+The pull request can stay open until there is something worth releasing. A Dependabot update is a `build` commit, so it is enough on its own to open one.
 
-A dry run does everything except push. It runs the same checks as the `Build` workflow, regenerates the changelog, and renders the release notes, then stops. A release with no user-visible changes has no notes, so it fails before anything is pushed. The job summary of a dry run and of a real run holds two things:
+## Release contents
 
-- A diff of `CHANGELOG.md`. For the first release the whole file shows as added. For later releases only the new section at the top should change. A change to an older section means the commit history or `cliff.toml` changed.
-- A table of the tags that the run creates or moves, with the commit each one points at. A dry run adds a line saying that its commit exists only on the runner, so the real run's commit differs.
+Merging the pull request for version `1.2.0` starts a `Release` run that creates:
 
-## What the workflow pushes
+- the `v1.2.0` tag,
+- the GitHub Release for that tag, and
+- the floating tags `v1` and `v1.2`, which move to the released commit, or are created if they do not exist.
 
-- A `chore: release vX.Y.Z` commit from the release app's bot, which changes only `CHANGELOG.md`. It starts no `Build` run, because that workflow ignores changes to `CHANGELOG.md`.
-- The annotated tag `vX.Y.Z` on that commit.
-- The lightweight tag `v<major>`, moved to the same commit, or created when the major version is new. The README refers to the action as `coordinatekit/mutation-report@v1`.
-- A GitHub Release named `vX.Y.Z`. Its body is the changelog section for the release, without the version heading and the link line.
+## Version numbers
 
-The `main` ruleset requires a pull request, and the `release-tags` ruleset blocks creating, updating, and deleting tags. The workflow token can bypass neither, so every push uses the release app's token.
+The next version comes from the commits on `main` since the last release. The largest change among them decides it.
 
-## Choosing the version
+| Commit                                                           | Bump  | Next version after `1.2.3` |
+| ---------------------------------------------------------------- | ----- | -------------------------- |
+| Any type marked with `!` or carrying a `BREAKING CHANGE:` footer | Major | `2.0.0`                    |
+| `feat`                                                           | Minor | `1.3.0`                    |
+| `fix`, `perf`, `build`, or `revert`                              | Patch | `1.2.4`                    |
 
-The version follows [Semantic Versioning](https://semver.org/):
+Other types, such as `chore`, `ci`, and `docs`, neither open a release pull request nor appear in the changelog unless they mark a breaking change.
 
-- A breaking change, such as a removed or renamed input or output or a change in behavior that existing workflows depend on, raises the major version. The changelog lists it under `BREAKING CHANGES`, and the commit type is `feat!`, `fix!`, or any other type with `!` or a `BREAKING CHANGE:` footer.
-- A `feat` commit that adds functionality raises the minor version.
-- A release of only `fix`, `perf`, and `build` commits raises the patch version.
+To choose the version yourself, add a `Release-As` footer to the message of a commit merged to `main`:
 
-## Recovering from a failed run
+```
+chore: prepare the next major version
 
-The workflow has two jobs. The `release` job checks, commits, tags, and pushes. If it fails, nothing was pushed, so fix the cause and start a new run. If `main` moved while the job ran, the atomic push is rejected and nothing lands either.
+Release-As: 2.0.0
+```
 
-The `publish` job moves the major tag and creates the GitHub Release. Each of its steps can run again, so if it fails, use **Re-run failed jobs** to finish the release. Do not use **Re-run all jobs**, which repeats `release` and fails because the tag exists.
+## Changelog entries
 
-## Fixing the changelog
+Do not edit the release pull request's branch, because the next update overwrites it. To fix an entry before the release, add an override block holding the corrected commit message to the body of the merged pull request that the entry came from:
 
-`CHANGELOG.md` is generated by `git-cliff` from the commit history, using `cliff.toml`. A wrong entry is fixed through the commit message or through `cliff.toml`, not by editing `CHANGELOG.md`, because the next release regenerates the file.
+```
+BEGIN_COMMIT_OVERRIDE
+fix: keep the report comment when a run finds no mutations
+END_COMMIT_OVERRIDE
+```
+
+The next `Release` run picks it up.
+
+The changelog has no section for deprecations, so name a deprecation in a commit subject.
+
+## Release app
+
+The `Release` workflow makes every write with the release app's token. The app must be on the bypass lists of the `main`, `release-branches`, and `release-tags` rulesets.
+
+## Recovery
+
+The `floating-tags` job runs after the release exists. If it fails, open the workflow run and choose "Re-run failed jobs". "Re-run all jobs" does not move the tags: the `release` job finds the release already made and reports that it created none, so `floating-tags` is skipped.

@@ -2,6 +2,14 @@
   color: c5def5
   description: CI, dependencies, cross-cutting foundations
 
+- name: "autorelease: pending"
+  color: ededed
+  description: Release pull request that is not yet tagged
+
+- name: "autorelease: tagged"
+  color: ededed
+  description: Release pull request that has been tagged
+
 - name: epic
   color: 9b7fd4
   description: Tracks a body of work spanning multiple issues
